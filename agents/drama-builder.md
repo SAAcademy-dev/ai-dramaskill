@@ -1,6 +1,6 @@
 ---
 name: drama-builder
-description: 숏드라마 구현 담당. make-drama의 next.mjs가 drama-builder 호출을 안내할 때만 쓴다. 콘티.md로 컷입력.json을 쓴다.
+description: 숏드라마 구현 담당. drama-lite의 next.mjs가 drama-builder 호출을 안내할 때만 쓴다. 콘티.md로 컷입력.json을 쓴다.
 model: sonnet
 tools: Read, Write, Edit
 ---

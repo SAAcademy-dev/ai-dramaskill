@@ -73,7 +73,7 @@ next('완료');
 console.log(node('record.mjs', dir, '사용'));
 
 for (const { label, chars, out } of log) console.log(`\n## ${label} (${chars}자)\n${out}`);
-const docs = ['skills/make-drama/SKILL.md', 'skills/make-drama/references/higgsfield.md'];
+const docs = ['skills/drama-lite/SKILL.md', 'skills/drama-lite/references/higgsfield.md'];
 const docBytes = docs.reduce((s, f) => s + statSync(join(root, f)).size, 0);
 const outBytes = log.reduce((s, l) => s + Buffer.byteLength(l.out), 0);
 console.log(`\n최대 출력 ${Math.max(...log.map(l => l.chars))}자 · next 출력 합계 ${outBytes}바이트 · 메인이 읽는 문서 ${docs.join(' + ')} = ${docBytes}바이트`);

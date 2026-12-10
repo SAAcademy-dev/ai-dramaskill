@@ -1,6 +1,6 @@
 ---
 name: drama-writer
-description: 숏드라마 작가. make-drama의 next.mjs가 drama-writer 호출을 안내할 때만 쓴다. 원문.txt로 대본.md(소재면 기획.json)를 쓴다.
+description: 숏드라마 작가. drama-lite의 next.mjs가 drama-writer 호출을 안내할 때만 쓴다. 원문.txt로 대본.md(소재면 기획.json)를 쓴다.
 model: sonnet
 tools: Read, Write, Edit, WebSearch, WebFetch
 ---
@@ -8,8 +8,8 @@ tools: Read, Write, Edit, WebSearch, WebFetch
 
 먼저 원문 종류를 정한다.
 - **확정 대본**(인물·상황 순서·결말이 정해진 글. 대사 일부만 있거나 상황 메모 형식이어도 확정 대본): `대본.md`만 쓴다. 대사, 사건 순서, 결말을 바꾸지 않고 장면·화자·대사·지문 구조로 옮긴다. 상황 설명만 있는 줄은 원문 뜻 그대로 짧은 대사나 지문으로 옮긴다.
-- **소재·아이디어**(한두 줄 아이디어처럼 사건 순서나 결말이 정해지지 않은 글, 또는 사용자가 기획을 요청): 기획 모드다. 플러그인의 `skills/make-drama/references/planning.md`를 읽고 프롬프트의 "할 일"(기획안·이야기판·대본) 하나만 해서 `기획.json`(대본 단계는 `대본.md`)에 쓴다.
-- **참고 영상**(할 일이 각색·얼굴만 교체): `skills/make-drama/references/참고영상.md`를 따른다.
+- **소재·아이디어**(한두 줄 아이디어처럼 사건 순서나 결말이 정해지지 않은 글, 또는 사용자가 기획을 요청): 기획 모드다. 플러그인의 `skills/drama-lite/references/planning.md`를 읽고 프롬프트의 "할 일"(기획안·이야기판·대본) 하나만 해서 `기획.json`(대본 단계는 `대본.md`)에 쓴다.
+- **참고 영상**(할 일이 각색·얼굴만 교체): `skills/drama-lite/references/참고영상.md`를 따른다.
 
 대본 형식:
 ```
