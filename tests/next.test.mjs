@@ -58,10 +58,10 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.match(step('영상 견적').할일, /완료 컷 1/);
 
   // 나머지 승인: 이어받기 컷(4, 9)은 앞 컷 결과를 기다린다.
-  approve(dir, '영상', 60, '2-15');
+  approve(dir, '영상', 60, '2-9');
   const s = step('컷 생성');
-  assert.match(s.할일, /컷 2,3,5,6,7,8,10,11,12,13,14,15 제출/);
-  for (const n of [2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]) { claim(dir, `컷:${n}`, 4); await run(dir, '작업', [`컷:${n}`, `job-${n}`]); }
+  assert.match(s.할일, /컷 2,3,5,6,7,8 제출/);
+  for (const n of [2, 3, 5, 6, 7, 8]) { claim(dir, `컷:${n}`, 4); await run(dir, '작업', [`컷:${n}`, `job-${n}`]); }
   assert.match(step('컷 수신').할일, /컷 2,3,5/);
   await complete(dir, '컷:3', join(dir, 'clip.mp4'));
   assert.match(step('이어받기 프레임').할일, /lastframe clips\/03\.mp4 04/);
@@ -72,9 +72,9 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   for (const n of [2, 4, 5, 6, 7, 8]) await complete(dir, `컷:${n}`, join(dir, 'clip.mp4'));
   writeFileSync(join(dir, 'images/이어받기/09.png'), 'x');
   claim(dir, '컷:9', 4); await run(dir, '작업', ['컷:9', 'job-9']);
-  for (const n of [9, 10, 11, 12, 13, 14, 15]) await complete(dir, `컷:${n}`, join(dir, 'clip.mp4'));
+  for (const n of [9]) await complete(dir, `컷:${n}`, join(dir, 'clip.mp4'));
   assert.match(step('컷 검수').할일, /컷 검수 2,3,4/);
-  writeFileSync(join(dir, '검수.md'), '| 컷 | 판정 | 이유 |\n|---|---|---|\n' + Array.from({ length: 15 }, (_, i) => `| ${i + 1} | 통과 | - |`).join('\n'));
+  writeFileSync(join(dir, '검수.md'), '| 컷 | 판정 | 이유 |\n|---|---|---|\n' + Array.from({ length: 9 }, (_, i) => `| ${i + 1} | 통과 | - |`).join('\n'));
   later(join(dir, '검수.md'), 5);
   const join_ = step('합본');
   assert.equal(join_.사용자, '합본 만들어 줘');

@@ -7,6 +7,7 @@ import { existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, statS
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { editFinal } from './edit-final.mjs';
 import { clipFile, FILES, isMain, readJson } from './lib.mjs';
+import { dialogue } from './check.mjs';
 
 export function probe(path) {
   const run = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], { encoding: 'utf8', windowsHide: true });
@@ -66,7 +67,15 @@ export function subtitles(cuts, durations) {
   const out = [];
   cuts.forEach((c, i) => {
     const d = durations[i];
-    if (c.대사) out.push(`${++n}\n${stamp(at + Math.min(0.3, d * 0.1))} --> ${stamp(at + d - Math.min(0.2, d * 0.05))}\n${c.대사}\n`);
+    // 대사가 여러 줄이면 글자 수 비율로 클립 길이를 나눈다.
+    const lines = dialogue(c), start = at + Math.min(0.3, d * 0.1), span = d - Math.min(0.3, d * 0.1) - Math.min(0.2, d * 0.05);
+    const total = lines.reduce((t, l) => t + l.대사.length, 0);
+    let from = start;
+    for (const l of lines) {
+      const to = from + span * l.대사.length / total;
+      out.push(`${++n}\n${stamp(from)} --> ${stamp(to - (lines.length > 1 ? 0.05 : 0))}\n${l.대사}\n`);
+      from = to;
+    }
     at += d;
   });
   return out.join('\n');
