@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 export const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = { 진행: '진행.json', 원문: '원문.txt', 대본: '대본.md', 콘티: '콘티.md', 컷입력: '컷입력.json',
-  접수: '접수.json', 기획: '기획.json', 검수: '검수.md', 검사: '검사결과.txt', 최종: 'final.mp4' };
+  접수: '접수.json', 기획: '기획.json', 레퍼런스: '레퍼런스.json', 대사: '대사.txt', 검수: '검수.md', 검사: '검사결과.txt', 최종: 'final.mp4' };
 
 export const sha256 = data => createHash('sha256').update(data).digest('hex');
 export const fileHash = file => existsSync(file) && statSync(file).isFile() ? sha256(readFileSync(file)) : null;

@@ -1,10 +1,11 @@
 // 현재 단계와 다음 행동 한 가지를 300자 이내로 알려 준다. 상태는 작품 폴더의 진행.json 하나.
-// 사용법: node next.mjs <작품 폴더> [원문 파일]   (원문 파일을 주면 작품 폴더를 새로 만든다)
-import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+// 사용법: node next.mjs <작품 폴더> [원문 파일 또는 참고 영상]   (파일을 주면 작품 폴더를 새로 만든다)
+import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { checkFile, checkPlan, parseReview } from './check.mjs';
 import { clipFile, FILES, isMain, pad, readJson, readText } from './lib.mjs';
 import { current, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
+import { analyzed, VIDEO_EXT } from './reference.mjs';
 import { readSource } from './source-input.mjs';
 
 export const LIMIT = 300;
@@ -12,6 +13,15 @@ const mtime = f => statSync(f).mtimeMs;
 
 export function init(dir, source) {
   mkdirSync(dir, { recursive: true });
+  if (source && VIDEO_EXT.test(source)) {
+    // 참고 영상은 원래 이름 그대로 작품 폴더에 복사한다.
+    const name = basename(source);
+    if (resolve(source) !== resolve(dir, name)) copyFileSync(source, join(dir, name));
+    const p = loadProgress(dir) ?? newProgress(basename(dir));
+    p.참고 ??= { 영상: name };
+    saveProgress(dir, p);
+    return;
+  }
   if (source) {
     const text = readSource(source);
     if (existsSync(join(dir, FILES.원문)) && readText(join(dir, FILES.원문)) !== text) throw new Error('이 작품 폴더에 다른 원문이 있습니다. 새 작품 폴더 이름을 쓰세요.');
@@ -28,10 +38,20 @@ const say = (단계, 수업, 할일, 사용자) => ({ 단계, 수업, 할일, �
 // 단계 판단. 파일과 진행.json만 보고 결정하므로 같은 상태에서는 항상 같은 답을 낸다.
 export function decide(dir) {
   if (!existsSync(join(dir, FILES.진행))) {
-    if (!existsSync(join(dir, FILES.원문))) return say('원문 접수', 1, '대본 파일 경로로 `next.mjs <작품 폴더> <원문 파일>`을 실행하거나 붙여넣은 본문을 <작품 폴더>/원문.txt로 저장하고 다시 실행하세요.', '첨부한 대본으로 숏드라마 만들어 줘');
-    init(dir);
+    const videos = existsSync(dir) ? readdirSync(dir).filter(f => VIDEO_EXT.test(f)) : [];
+    if (videos.length === 1 && !existsSync(join(dir, FILES.원문))) init(dir, join(dir, videos[0]));
+    else if (!existsSync(join(dir, FILES.원문))) return say('원문 접수', 1, '대본 파일 경로로 `next.mjs <작품 폴더> <원문 파일>`을 실행하거나 붙여넣은 본문을 <작품 폴더>/원문.txt로 저장하고 다시 실행하세요.', '첨부한 대본으로 숏드라마 만들어 줘');
+    else init(dir);
   }
   const p = loadProgress(dir);
+  if (p.참고 && !existsSync(join(dir, FILES.대본))) {
+    const ref = readJson(join(dir, FILES.레퍼런스), null);
+    if (!ref) return say('참고 영상 분석', 1, '`reference.mjs <작품 폴더>`로 실측 길이·컷·대표 프레임 모음을 만드세요.');
+    if (!analyzed(ref)) return say('참고 영상 컷 분석', 1, `첫 답변에 실측 ${ref.길이}초·컷 ${ref.컷.length}개·모음 ${ref.모음}과 Higgsfield(higgsfield.ai › Create Video에서 컷별 생성) 안내. 이어서 ${agent('drama-director', ', 할 일: 참고 영상 분석')}`);
+    if (ref.대사상태 === '미확인' && !existsSync(join(dir, FILES.대사))) return say('대사 요청', 1, '받아쓰기 도구가 없어 대사는 미확인입니다. 사용자에게 영상 대사만 붙여 달라고 하고 받은 그대로 <작품 폴더>/대사.txt로 저장(대사가 없으면 "대사 없음"). 들리지 않는 대사는 지어내지 않습니다.', '대사: (영상 속 대사를 순서대로 붙여넣기)');
+    if (!p.참고.방식) return say('변경 지시', 1, '컷 분석을 보여 주고 바꿀 점(화풍·장소·인물 직업·반전 등)을 받아 `record.mjs 변경 각색 "<바꿀 점>"`(얼굴만이면 `변경 얼굴만 "<바꿀 얼굴>"`). 화풍은 `record.mjs 설정 화풍=애니메이션풍`.', '애니메이션풍으로, 장소는 호텔 레스토랑 상견례로 바꿔서 만들어 줘');
+    return say('각색', 1, agent('drama-writer', `, 할 일: ${p.참고.방식 === '얼굴만' ? '얼굴만 교체 대본' : '참고 영상 각색'}`));
+  }
   if (!existsSync(join(dir, FILES.대본))) {
     const plan = readJson(join(dir, FILES.기획), null);
     if (!plan) return say('대본 작성', 1, agent('drama-writer'));

@@ -5,10 +5,10 @@ import { join, resolve } from 'node:path';
 import { fetchTo } from './higgsfield-media.mjs';
 import { clipFile, FILES, fileHash, isMain, pad, readJson, readText, saveJson } from './lib.mjs';
 
-export const DEFAULTS = { 화질: '720p', 비율: '9:16', 영상모델: 'kling_4_0_flash', 자막: true };
+export const DEFAULTS = { 화질: '720p', 비율: '9:16', 영상모델: 'kling_4_0_flash', 자막: true, 화풍: '실사풍' };
 const HELP = `명령: 설정 키=값… | 생성한도 사진 <크레딧> | 생성한도 영상 <크레딧> [전체|1|1-3|1,4] | 접수 <컷:N|사진:id> <견적> |
 작업 <키> <job_id> | 완료 <키> <결과 URL|파일> | 실패 <키> [사유] | 재생성 <컷번호> [사유] | 통과 <컷번호> |
-미디어 <파일> [media_id] | 기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 확인 | 사용`;
+미디어 <파일> [media_id] | 기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 변경 <각색|얼굴만> <바꿀 점> | 확인 | 사용`;
 
 export const loadProgress = dir => readJson(join(dir, FILES.진행), null);
 export const saveProgress = (dir, p) => saveJson(join(dir, FILES.진행), p);
@@ -188,6 +188,15 @@ export async function run(dir, command, args) {
     case '통과': return pass(dir, args[0]);
     case '미디어': return media(dir, args[0], args[1]);
     case '기획': return plan(dir, args[0], args.slice(1).join(' '));
+    case '변경': {
+      const p = loadProgress(dir);
+      if (!p.참고) throw new Error('참고 영상 작품이 아닙니다.');
+      if (!['각색', '얼굴만'].includes(args[0])) throw new Error('변경 각색 <바꿀 점> 또는 변경 얼굴만 <바꿀 얼굴>로 적으세요.');
+      p.참고.방식 = args[0];
+      p.참고.변경 = args.slice(1).join(' ');
+      saveProgress(dir, p);
+      return `참고 영상 ${args[0]}: ${p.참고.변경}`;
+    }
     case '확인': { const p = loadProgress(dir); p.결과확인 = true; saveProgress(dir, p); return '결과 확인 기록'; }
     case '사용': return usage(dir);
     default: throw new Error(HELP);

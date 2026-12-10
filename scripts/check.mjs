@@ -6,6 +6,8 @@ import { FILES, isMain, readJson, readText, saveJson } from './lib.mjs';
 
 export const NO_INSERT = '화면 안에 글자·자막·로고·삽입 이미지 없음.';
 export const PROMPT_LIMIT = 400;
+export const KEEP_ORIGINAL = '몸동작·표정·입 모양·대사·소리·구도·카메라·편집 타이밍은 원본 영상대로 유지.';
+export const styleLine = style => style && style !== '실사풍' ? `${style} 화면.` : '';
 export const KINDS = ['인물', '장소', '소품'];
 const ID = /^[^\\/:*?"<>|\s.][^\\/:*?"<>|\s]{0,39}$/;
 
@@ -18,8 +20,9 @@ export function exaggerated(text) {
 
 const chars = s => [...s].length;
 // 연출 본문 길이: 대사 줄과 고정 문구는 세지 않는다.
-export function promptBody(prompt, line = '') {
+export function promptBody(prompt, line = '', extra = []) {
   let body = prompt.replace(NO_INSERT, '');
+  for (const e of extra) if (e) body = body.replace(e, '');
   if (line) body = body.split(line).join('');
   return body.split('\n').map(s => s.trim()).filter(s => s && !/^[^:：\n]{1,20}[:：]\s*[“"]?\s*[”"]?$/.test(s)).join('\n');
 }
@@ -66,12 +69,12 @@ export function parseBoard(text) {
   const at = name => cols.indexOf(name);
   return rows.slice(head + 1).filter(r => !/^:?-+:?$/.test(r[0])).map(r => ({
     번호: Number(r[at('컷')]), 장면: r[at('장면')] ?? '', 초: Number(r[at('초')]), 구도: r[at('구도')] ?? '', 동작: r[at('동작')] ?? '',
-    화자: clean(r[at('화자')]), 대사: clean(r[at('대사')]), 이어받기: at('이어받기') >= 0 && yes(r[at('이어받기')]),
+    화자: clean(r[at('화자')]), 원본컷: at('원본컷') >= 0 ? Number(r[at('원본컷')]) : undefined, 대사: clean(r[at('대사')]), 이어받기: at('이어받기') >= 0 && yes(r[at('이어받기')]),
   }));
 }
 const clean = v => (v ?? '').replace(/^[-–—]$/, '').replace(/^["“](.*)["”]$/, '$1').trim();
 
-export function checkBoard(text) {
+export function checkBoard(text, refCuts = 0) {
   const errors = [];
   for (const section of ['인물', '장소', '컷']) if (!new RegExp(`^## ${section}`, 'm').test(text)) errors.push(`\`## ${section}\` 절이 필요합니다.`);
   const cuts = parseBoard(text);
@@ -81,13 +84,15 @@ export function checkBoard(text) {
     if (!Number.isInteger(c.초) || c.초 < 3 || c.초 > 20) errors.push(`컷 ${c.번호}: 초는 3~20 정수로 적으세요(영상 모델 범위).`);
     if (!c.동작) errors.push(`컷 ${c.번호}: 동작이 비었습니다.`);
     if (c.대사 && !c.화자) errors.push(`컷 ${c.번호}: 대사의 화자가 없습니다.`);
+    if (refCuts && !(Number.isInteger(c.원본컷) && c.원본컷 >= 1 && c.원본컷 <= refCuts)) errors.push(`컷 ${c.번호}: 원본컷 칸에 참고 영상 컷 번호(1~${refCuts})를 적으세요.`);
   });
   const total = cuts.reduce((s, c) => s + (c.초 || 0), 0);
   return { errors, cuts, summary: `컷 ${cuts.length}개, 합계 ${total}초` };
 }
 
 // ---------- 컷입력.json ----------
-export function checkCutInput(data, boardCuts) {
+export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false } = {}) {
+  const style = styleLine(화풍);
   const errors = [], fixes = [];
   if (!data || typeof data !== 'object') return { errors: ['컷입력.json은 { "사진": [...], "컷": [...] } 객체여야 합니다.'], fixes, data };
   const photos = Array.isArray(data.사진) ? data.사진 : (errors.push('"사진" 배열이 필요합니다.'), []);
@@ -101,7 +106,8 @@ export function checkCutInput(data, boardCuts) {
     ids.add(p.id);
     if (!KINDS.includes(p.종류)) errors.push(`${where}: 종류는 ${KINDS.join('·')} 중 하나입니다.`);
     if (typeof p.프롬프트 !== 'string' || !p.프롬프트.trim()) errors.push(`${where}: 프롬프트가 비었습니다.`);
-    else if (chars(p.프롬프트) > 600) errors.push(`${where}: 사진 프롬프트가 ${chars(p.프롬프트)}자입니다. 600자 이내로 줄이세요.`);
+    else if (style && !p.프롬프트.includes(화풍)) { p.프롬프트 = p.프롬프트.trim() + ' ' + style; fixes.push(`${where}: 화풍 문구 추가`); }
+    if (typeof p.프롬프트 === 'string' && chars(p.프롬프트) > 600) errors.push(`${where}: 사진 프롬프트가 ${chars(p.프롬프트)}자입니다. 600자 이내로 줄이세요.`);
   });
   if (boardCuts && cuts.length !== boardCuts.length) errors.push(`콘티는 ${boardCuts.length}컷, 컷입력은 ${cuts.length}컷입니다. 콘티의 컷마다 하나씩 쓰세요.`);
   const sorted = [...cuts].sort((a, b) => a?.번호 - b?.번호);
@@ -125,9 +131,11 @@ export function checkCutInput(data, boardCuts) {
     if (typeof c.프롬프트 !== 'string' || !c.프롬프트.trim()) return errors.push(`${where}: 프롬프트가 비었습니다.`);
     let prompt = c.프롬프트.trim();
     if (c.대사 && !prompt.includes(c.대사)) { prompt += `\n${c.화자}: “${c.대사}”`; fixes.push(`${where}: 대사 줄 추가`); }
+    if (style && !prompt.includes(화풍)) { prompt += '\n' + style; fixes.push(`${where}: 화풍 문구 추가`); }
+    if (얼굴만 && !prompt.includes(KEEP_ORIGINAL)) { prompt += '\n' + KEEP_ORIGINAL; fixes.push(`${where}: 원본 유지 문구 추가`); }
     if (!prompt.includes(NO_INSERT)) { prompt += '\n' + NO_INSERT; fixes.push(`${where}: 삽입 이미지 금지 문구 추가`); }
     if (prompt !== c.프롬프트) c.프롬프트 = prompt;
-    const length = chars(promptBody(prompt, c.대사));
+    const length = chars(promptBody(prompt, c.대사, [style, KEEP_ORIGINAL]));
     if (length > PROMPT_LIMIT) errors.push(`${where}: 프롬프트 본문이 ${length}자입니다(대사·고정 문구 제외 ${PROMPT_LIMIT}자 이내). 행동 하나·카메라·첫 화면만 남기세요.`);
     const bad = exaggerated(promptBody(prompt, c.대사));
     if (bad) errors.push(`${where}: 외형 특징은 기준 사진에 맡기고 글로 강조하지 마세요: “${bad}”`);
@@ -152,12 +160,14 @@ export function checkFile(dir, kind) {
   if (!existsSync(file)) return { errors: [`${FILES[kind]}이 없습니다.`], fixes: [] };
   let result;
   if (kind === '대본') result = checkScript(readText(file));
-  if (kind === '콘티') result = checkBoard(readText(file));
+  const progress = readJson(join(dir, FILES.진행), {});
+  const refCuts = progress.참고 ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
+  if (kind === '콘티') result = checkBoard(readText(file), refCuts);
   if (kind === '컷입력') {
     const board = checkBoard(existsSync(join(dir, FILES.콘티)) ? readText(join(dir, FILES.콘티)) : '');
     let data;
     try { data = readJson(file); } catch (e) { return report(dir, kind, { errors: [e.message], fixes: [] }); }
-    result = checkCutInput(data, board.cuts.length ? board.cuts : null);
+    result = checkCutInput(data, board.cuts.length ? board.cuts : null, { 화풍: progress.설정?.화풍, 얼굴만: progress.참고?.방식 === '얼굴만' });
     if (result.fixes.length) saveJson(file, result.data);
   }
   return report(dir, kind, { fixes: [], ...result });
