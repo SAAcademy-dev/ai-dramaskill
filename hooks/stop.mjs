@@ -22,7 +22,7 @@ function read(file) {
 }
 
 // 이 플러그인의 제작 스킬을 실제로 부른 세션에서만 안내한다(개발 세션 등에서 next.mjs 이름만 나온 경우는 제외).
-const SKILL_USED = /"name":"Skill","input":\{"skill":"ai-drama-lite:drama-lite"|<command-name>\/?ai-drama-lite:drama-lite<\/command-name>/;
+const SKILL_USED = /"name":"Skill","input":\{"skill":"ai-drama-kit:drama-lite"|<command-name>\/?ai-drama-kit:drama-lite<\/command-name>/;
 
 // 대화 기록(JSONL)에서 마지막 어시스턴트 글을 찾는다.
 function lastAssistantText(lines) {

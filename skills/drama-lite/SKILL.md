@@ -9,12 +9,12 @@ description: 대본·아이디어로 숏드라마를 만들거나 이어서 만�
 ## 한 가지 규칙: next.mjs가 시키는 일만
 1. 새 작품: `next.mjs 새작품 "<작업 폴더>" "<원문 txt·docx·mp4>"`. 첫 줄의 작품 폴더(`output/<제목>`)를 이후 계속 쓴다. 붙여넣은 본문은 작업 폴더에 `<제목>.txt`로 저장해 같은 명령에 넣는다.
 2. 매 행동 뒤 `next.mjs "<작품 폴더>"`를 다시 실행해 나온 행동 한 가지만 한다. 단계 판단·검사·자동 수정은 스크립트가 한다. 진행 상태는 `진행.json` 하나.
-3. 담당 호출: 출력이 `drama-writer`·`drama-director`·`drama-builder`·`drama-image` 호출이면 Agent 도구 `subagent_type: "ai-drama-lite:<이름>"`으로 **한 번** 부르고, 프롬프트에 작품 폴더·플러그인 폴더 절대 경로(와 할 일)만 넣는다. 담당 결과를 다시 검토하거나 내용을 대신 쓰지 않는다. 하위 에이전트를 기다리는 동안 다른 일을 하지 않는다.
+3. 담당 호출: 출력이 `drama-writer`·`drama-director`·`drama-builder`·`drama-image` 호출이면 Agent 도구 `subagent_type: "ai-drama-kit:<이름>"`으로 **한 번** 부르고, 프롬프트에 작품 폴더·플러그인 폴더 절대 경로(와 할 일)만 넣는다. 담당 결과를 다시 검토하거나 내용을 대신 쓰지 않는다. 하위 에이전트를 기다리는 동안 다른 일을 하지 않는다.
 
 ## 사용자 단계
 | 수업 | 사용자 문장 | 할 일 · 멈춤 |
 |---|---|---|
-| 0 | Higgsfield 연결됐는지 확인해 줘 | `balance`와 `models_explore`(action get, `seedance_2_5_flash`) 결과. 실패하면 `/mcp`에서 `plugin:ai-drama-lite:higgsfield` 로그인 안내 |
+| 0 | Higgsfield 연결됐는지 확인해 줘 | `balance`와 `models_explore`(action get, `seedance_2_5_flash`) 결과. 실패하면 `/mcp`에서 `plugin:ai-drama-kit:higgsfield` 로그인 안내 |
 | 1 | 첨부한 대본으로 숏드라마 만들어 줘 | (소재·아이디어면 먼저 기획안 3개 중 선택 → 기승전결 이야기판 승인. 확정 대본은 건너뜀) 작가→감독→구현. `check.mjs <작품> 요약` 출력(장면·컷·숏·길이·배역·사진 예시. 컷은 숏 2~4개를 담은 긴 클립, 1분이면 4개 안팎)을 그대로 보여 주고 **견적 전에 멈춤** |
 | 2 | 비용 견적 보여 줘 | 사진+영상 총 견적과 `balance`, 승인 문장 `<합계>크레딧 승인, 끝까지 만들어 줘`. **생성 전에 멈춤** |
 | 3 | <합계>크레딧 승인, 끝까지 만들어 줘 | `record.mjs 생성한도 <크레딧>` → 기준 사진 → 모든 컷 동시 제출·수신 → `final.mp4`. 한도 안에서는 **멈추지 않는다** |

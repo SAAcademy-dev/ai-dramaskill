@@ -1,6 +1,6 @@
 # Higgsfield MCP 견적·제출·수신
 
-플러그인 `.mcp.json`의 `higgsfield` 서버 도구를 쓴다. 도구가 없거나 인증 오류면 사용자에게 `/mcp`에서 `plugin:ai-drama-lite:higgsfield` 로그인을 안내하고 기다린다. 브라우저로 Higgsfield 화면을 조작하지 않는다.
+플러그인 `.mcp.json`의 `higgsfield` 서버 도구를 쓴다. 도구가 없거나 인증 오류면 사용자에게 `/mcp`에서 `plugin:ai-drama-kit:higgsfield` 로그인을 안내하고 기다린다. 브라우저로 Higgsfield 화면을 조작하지 않는다.
 
 ## 확인된 사실 (2026-12, seedance_2_5_flash)
 - 인자: `mode`(t2v · omni_reference · video_edit · video_extension), `duration` 4~30초 정수, `resolution` 480p · 720p, `generate_audio`(기본 true, 대사 음성이 영상과 함께 나온다), `aspect_ratio` `9:16`.

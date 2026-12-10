@@ -1,6 +1,6 @@
 # AI 숏드라마 제작 키트 
 
-대본이나 아이디어로 숏드라마를 만드는 Claude Code 플러그인입니다. 대본·콘티·사진 프롬프트는 담당 에이전트 넷(작가·감독·구현·이미지)이 쓰고, 영상은 Higgsfield MCP로 모든 컷을 한꺼번에 생성한 뒤 FFmpeg로 합본합니다. 기존 `ai-dramaskill`보다 단계와 규칙을 크게 줄였습니다.
+대본이나 아이디어로 숏드라마를 만드는 Claude Code 플러그인입니다. 대본·콘티·사진 프롬프트는 담당 에이전트 넷(작가·감독·구현·이미지)이 쓰고, 영상은 Higgsfield MCP로 모든 컷을 한꺼번에 생성한 뒤 FFmpeg로 합본합니다. 전체판(`SAAcademy-dev/ai-dramaskill-full`)보다 단계와 규칙을 크게 줄였습니다.
 
 ## 설치
 
@@ -9,11 +9,11 @@
 Claude Code 채팅에서:
 
 ```text
-/plugin marketplace add SAAcademy-dev/ai-drama-lite
-/plugin install ai-drama-lite@ai-drama-lite
+/plugin marketplace add SAAcademy-dev/ai-dramaskill
+/plugin install ai-drama-kit@ai-dramaskill
 ```
 
-새 채팅을 열고 `/mcp`에서 `plugin:ai-drama-lite:higgsfield`에 로그인합니다.
+새 채팅을 열고 `/mcp`에서 `plugin:ai-drama-kit:higgsfield`에 로그인합니다.
 
 ## 사용 순서
 
@@ -67,6 +67,10 @@ node --test "tests/*.test.mjs"
 의존성은 Node.js와 FFmpeg뿐입니다. Codex에서는 [AGENTS.md](AGENTS.md)를 따릅니다.
 
 ## 바뀐 점
+
+### 0.3.0
+- 이 저장소가 수강생용 기본 키트 `SAAcademy-dev/ai-dramaskill`이 됐습니다. 설치 이름은 `ai-drama-kit@ai-dramaskill`이고, Higgsfield 연결 이름은 `plugin:ai-drama-kit:higgsfield`입니다.
+- 이전 메인 키트(전체판)는 `SAAcademy-dev/ai-dramaskill-full`로 옮겼습니다. 설치 이름은 `ai-drama-kit@ai-dramaskill-full`입니다.
 
 ### 0.2.1
 - 감독이 짧은 컷을 여러 개 만들지 않고, 숏 2~4개를 담은 긴 클립을 15초에 하나 안팎(1분이면 4개, 많아야 6개) 만듭니다. 생성·합본할 클립이 줄어 더 빨리 끝납니다.

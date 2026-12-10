@@ -1,9 +1,9 @@
 {
-  "name": "ai-drama-lite",
+  "name": "ai-dramaskill",
   "owner": { "name": "SAAcademy-dev" },
   "plugins": [
     {
-      "name": "ai-drama-lite",
+      "name": "ai-drama-kit",
       "source": "./",
       "description": "대본에서 Higgsfield 숏드라마 최종본까지 가볍게 만드는 제작 키트"
     }
