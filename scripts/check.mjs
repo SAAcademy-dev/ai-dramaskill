@@ -27,6 +27,9 @@ export function dialogue(c) {
   const lines = c.대사.split(SEP), who = (c.화자 ?? '').split(SEP);
   return lines.map((대사, i) => ({ 화자: who.length === lines.length ? who[i] : who[0], 대사 }));
 }
+// 영상 모델(Seedance 2.5 Flash) 길이 범위. 벗어난 컷은 컷입력에서 이 범위로 맞춘다.
+export const MIN_SEC = 4, MAX_SEC = 30;
+export const clampSec = n => Math.min(MAX_SEC, Math.max(MIN_SEC, n));
 export const cutLimit = target => Math.max(3, Math.round(target / 6));
 
 const chars = s => [...s].length;
@@ -92,7 +95,7 @@ export function checkBoard(text, refCuts = 0, target = 0) {
   if (!cuts?.length) return { errors: [...errors, '`| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |` 표에 컷이 한 줄 이상 필요합니다.'], cuts: [] };
   cuts.forEach((c, i) => {
     if (c.번호 !== i + 1) errors.push(`${i + 1}번째 줄의 컷 번호가 ${c.번호}입니다. 1부터 차례로 적으세요.`);
-    if (!Number.isInteger(c.초) || c.초 < 3 || c.초 > 20) errors.push(`컷 ${c.번호}: 초는 3~20 정수로 적으세요(영상 모델 범위).`);
+    if (!Number.isInteger(c.초) || c.초 < 1) errors.push(`컷 ${c.번호}: 초는 ${MIN_SEC}~${MAX_SEC} 정수로 적으세요(영상 모델 범위).`);
     if (!c.동작) errors.push(`컷 ${c.번호}: 동작이 비었습니다.`);
     if (c.대사 && !c.화자) errors.push(`컷 ${c.번호}: 대사의 화자가 없습니다.`);
     const lines = dialogue(c), who = c.화자.split(SEP);
@@ -144,6 +147,7 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
       const want = board ? board[key] : c[key] ?? (key === '이어받기' ? false : key === '초' ? undefined : '');
       if (want !== undefined && c[key] !== want) { c[key] = want; fixes.push(`${where}: ${key}를 콘티 값으로 맞춤`); }
     }
+    if (Number.isInteger(c.초) && clampSec(c.초) !== c.초) { fixes.push(`${where}: ${c.초}초를 ${clampSec(c.초)}초로 맞춤(${MIN_SEC}~${MAX_SEC}초)`); c.초 = clampSec(c.초); }
     if (c.번호 === 1 && c.이어받기) { c.이어받기 = false; fixes.push('컷 1: 첫 컷은 이어받기 없음'); }
     if (!Array.isArray(c.참조)) { c.참조 = []; fixes.push(`${where}: 참조를 빈 목록으로`); }
     const refs = [...new Set(c.참조.map(r => String(r).trim()))];
@@ -166,17 +170,6 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
     if (bad) errors.push(`${where}: 외형 특징은 기준 사진에 맡기고 글로 강조하지 마세요: “${bad}”`);
   });
   return { errors, fixes, data, summary: `사진 ${photos.length}장, 컷 ${cuts.length}개` };
-}
-
-// ---------- 검수.md ----------
-// | 컷 | 판정 | 이유 | 표에서 컷 번호별 {통과, 이유}를 읽는다.
-export function parseReview(text) {
-  const map = new Map();
-  for (const line of text.split("\n")) {
-    const m = line.match(/^\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|?\s*$/);
-    if (m) map.set(Number(m[1]), { 통과: /^통과/.test(m[2]) && !/재생성/.test(m[2]), 이유: m[3] });
-  }
-  return map;
 }
 
 // 작품 폴더의 한 파일을 검사한다. 고친 내용은 저장하고, 오류는 검사결과.txt에 남긴다.

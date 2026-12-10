@@ -29,46 +29,34 @@ cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
 next('콘티 후');
 cpSync(join(fixture, '컷입력.json'), join(dir, '컷입력.json'));
 next('컷입력 후(1단계 멈춤)');
-console.log(node('record.mjs', dir, '생성한도', '사진', '12'));
-next('사진 승인 후');
+console.log(node('record.mjs', dir, '생성한도', '45'));
+next('총 견적 승인 후');
 // 이미지 담당 대신: 3칸 시트 1장 + 단일 사진 5장, 영상 참조 만들기
 mkdirSync(join(dir, 'images/기준'), { recursive: true });
 const sheet = solidPng(300, 200, undefined, (x, y) => x === 200 || x === 201 || (x > 201 && y === 100) ? [255, 255, 255] : [(x * 7) % 255, (y * 5) % 255, 90]);
-for (const id of ['한서아', '박팀장', '사장', '사무실', '회의실', '명품가방']) {
-  claim(dir, `사진:${id}`, 2); await run(dir, '작업', [`사진:${id}`, 'img-' + id]);
+const ids = ['한서아', '박팀장', '사장', '사무실', '회의실', '명품가방'];
+claim(dir, ids.map(id => [`사진:${id}`, 1]));
+await run(dir, '작업', ids.map(id => `사진:${id}=img-${id}`));
+for (const id of ids) {
   writeFileSync(join(dir, 'x.png'), id === '한서아' ? sheet : solidPng(90, 160, [120, 100, 90]));
   await complete(dir, `사진:${id}`, join(dir, 'x.png'));
   console.log(node('reference-image.mjs', dir, 'panel', `images/기준/${id}.png`));
 }
-next('기준 사진 후(2단계 멈춤)');
-console.log(node('reference-image.mjs', dir, 'preview', 'images/영상참조'));
-approve(dir, '영상', 10, '1');
-next('1번 컷만 승인 후');
-claim(dir, '컷:1', 6); await run(dir, '작업', ['컷:1', 'job-1']);
-next('컷 1 제출 후');
+next('기준 사진 후');
+const first = [1, 2, 3, 5, 6, 7, 8];
+claim(dir, first.map(n => [`컷:${n}`, 4]));
+await run(dir, '작업', first.map(n => `컷:${n}=job-${n}`));
+next('독립 컷 한꺼번에 제출 후');
 makeClip(join(dir, 'c.mp4'), 1);
-await complete(dir, '컷:1', join(dir, 'c.mp4'));
-next('컷 1 수신 후');
-console.log(node('reference-image.mjs', dir, 'tile', 'clips/01.mp4'));
-writeFileSync(join(dir, '검수.md'), '| 컷 | 판정 | 이유 |\n|---|---|---|\n| 1 | 통과 | - |\n');
-next('컷 1 검수 후(남은 컷 견적)');
-approve(dir, '영상', 70, '2-9');
-next('나머지 승인 후');
-const first = [2, 3, 5, 6, 7, 8];
-for (const n of first) { claim(dir, `컷:${n}`, 4); await run(dir, '작업', [`컷:${n}`, 'job-' + n]); }
-next('독립 컷 제출 후');
 for (const n of first) await complete(dir, `컷:${n}`, join(dir, 'c.mp4'));
 next('독립 컷 수신 후');
 console.log(node('reference-image.mjs', dir, 'lastframe', 'clips/03.mp4', '4'));
 console.log(node('reference-image.mjs', dir, 'lastframe', 'clips/08.mp4', '9'));
 next('이어받기 프레임 후');
-for (const n of [4, 9]) { claim(dir, `컷:${n}`, 4); await run(dir, '작업', [`컷:${n}`, 'job-' + n]); await complete(dir, `컷:${n}`, join(dir, 'c.mp4')); }
+claim(dir, [4, 9].map(n => [`컷:${n}`, 4]));
+for (const n of [4, 9]) { await run(dir, '작업', [`컷:${n}`, 'job-' + n]); await complete(dir, `컷:${n}`, join(dir, 'c.mp4')); }
 next('전체 수신 후');
-writeFileSync(join(dir, '검수.md'), '| 컷 | 판정 | 이유 |\n|---|---|---|\n' + Array.from({ length: 9 }, (_, i) => `| ${i + 1} | 통과 | - |`).join('\n') + '\n');
-next('검수 후(4단계 멈춤)');
 console.log(node('join-clips.mjs', dir));
-next('합본 후');
-console.log(node('record.mjs', dir, '확인'));
 next('완료');
 console.log(node('record.mjs', dir, '사용'));
 

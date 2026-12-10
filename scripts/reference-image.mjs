@@ -167,26 +167,6 @@ export function previewImage(project, files, max = PREVIEW_MAX) {
   return { file: name, width: out.width, height: out.height };
 }
 
-// 컷 검수용 타일 한 장: 클립 전체에서 고르게 뽑은 프레임을 긴 변 768px 이하로 묶는다.
-export function clipTile(project, clip, count = 6, max = PREVIEW_MAX) {
-  if (!Number.isInteger(count) || count < 2 || count > 12) throw new Error('타일 프레임 수는 2~12장으로 지정하세요.');
-  const source = projectFile(project, clip);
-  const duration = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', source], { encoding: 'utf8', windowsHide: true }).trim());
-  if (!(duration > 0)) throw new Error('클립 길이를 읽을 수 없습니다: ' + clip);
-  const cols = count <= 4 ? count : Math.ceil(count / 2);
-  const rows = Math.ceil(count / cols);
-  const cell = Math.floor(max / cols) - 4;
-  const name = `${previewDir}/${stem(clip)}-타일-${sha256(readFileSync(source)).slice(0, 12)}.jpg`;
-  mkdirSync(projectFile(project, previewDir), { recursive: true });
-  const target = projectFile(project, name);
-  if (!existsSync(target)) {
-    execFileSync('ffmpeg', ['-v', 'error', '-i', source, '-vf',
-      `fps=${count / duration},scale=${cell}:${cell}:force_original_aspect_ratio=decrease,pad=${cell}:${cell}:(ow-iw)/2:(oh-ih)/2:white,tile=${cols}x${rows}:padding=4:color=white`,
-      '-frames:v', '1', '-q:v', '4', target], { windowsHide: true });
-  }
-  return { file: name, frames: count, seconds: duration };
-}
-
 // 이어받기 컷의 시작 프레임: 앞 컷의 마지막 프레임을 images/이어받기/<NN>.png로 저장한다.
 export function lastFrame(project, clip, cut) {
   const file = `images/이어받기/${String(cut).padStart(2, '0')}.png`;
@@ -201,7 +181,7 @@ const ratio = text => text === undefined ? undefined : text === 'whole' ? false
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [project, command, ...rest] = process.argv.slice(2);
-    if (!project || !rest.length) throw new Error('사용법: node reference-image.mjs <작품 폴더> <preview|panel|tile|lastframe> <작품 안 경로...> [panel: x,y,w,h|whole] [tile: 장수] [lastframe: 컷 번호]');
+    if (!project || !rest.length) throw new Error('사용법: node reference-image.mjs <작품 폴더> <preview|panel|lastframe> <작품 안 경로...> [panel: x,y,w,h|whole] [lastframe: 컷 번호]');
     const folder = resolve(project);
     let result = null;
     if (command === 'preview') result = previewImage(folder, rest.flatMap(p => existsSync(projectFile(folder, p)) && statSync(projectFile(folder, p)).isDirectory()
@@ -211,8 +191,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       result.preview = previewImage(folder, [result.file]).file;
     }
     if (command === 'lastframe' && rest.length === 2) result = lastFrame(folder, rest[0], Number(rest[1]));
-    if (command === 'tile' && rest.length <= 2) result = clipTile(folder, rest[0], rest[1] === undefined ? 6 : Number(rest[1]));
-    if (!result) throw new Error('preview, panel, tile 중 하나와 경로를 지정하세요.');
+    if (!result) throw new Error('preview, panel, lastframe 중 하나와 경로를 지정하세요.');
     console.log(JSON.stringify(result));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

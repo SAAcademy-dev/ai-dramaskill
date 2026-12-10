@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { init } from '../scripts/next.mjs';
-import { approve, claim, complete, loadProgress, loadReceipts, media, parseRange, regenerate, run, spent, usage } from '../scripts/record.mjs';
+import { approve, claim, complete, loadProgress, loadReceipts, media, regenerate, run, spent, usage } from '../scripts/record.mjs';
 import { sampleWork } from './helpers.mjs';
 
 function work(t) {
@@ -14,62 +14,57 @@ function work(t) {
 
 test('같은 키는 한 번만 접수되고 작업 ID 없는 접수는 확인을 요구한다', async t => {
   const dir = work(t);
-  approve(dir, '영상', '40크레딧', '1-2');
+  approve(dir, '40크레딧');
   assert.match(claim(dir, '컷:1', 10), /접수/);
   assert.throws(() => claim(dir, '컷:1', 10), /작업 ID가 없습니다/);
   await run(dir, '작업', ['컷:1', 'job-1']);
-  assert.throws(() => claim(dir, '컷:1', 10), /이미 접수 상태.*job-1/);
+  assert.throws(() => claim(dir, '컷:1', 10), /이미 제출 상태.*job-1/);
   writeFileSync(join(dir, 'a.mp4'), 'x');
   await complete(dir, '컷:1', join(dir, 'a.mp4'));
   assert.ok(existsSync(join(dir, 'clips/01.mp4')));
   assert.throws(() => claim(dir, '컷:1', 10), /이미 완료/);
 });
 
-test('승인 범위와 한도를 넘으면 접수하지 않는다', async t => {
-  const dir = work(t);
-  assert.throws(() => claim(dir, '컷:3', 5), /승인되지 않은 컷/);
-  approve(dir, '영상', 15, '3');
-  assert.throws(() => claim(dir, '컷:3', 20), /한도 15크레딧을 넘습니다/);
-  claim(dir, '컷:3', 10);
-  // 제출 전 실패는 크레딧을 세지 않고 다시 접수할 수 있다.
-  await run(dir, '실패', ['컷:3', '요청 거부']);
-  assert.equal(spent(loadReceipts(dir), '영상'), 0);
-  claim(dir, '컷:3', 10);
-  await run(dir, '작업', ['컷:3', 'job-3']);
-  await run(dir, '실패', ['컷:3', 'nsfw']);
-  assert.equal(spent(loadReceipts(dir), '영상'), 10);
-  assert.throws(() => claim(dir, '컷:3', 10), /남은 영상 생성 한도 5/);
-  assert.match(usage(dir), /영상 10\/15/);
-});
-
-test('사진 접수도 같은 규칙을 쓴다', t => {
+test('사진과 영상은 승인한 생성 한도 하나를 함께 쓰고, 넘으면 하나도 접수하지 않는다', async t => {
   const dir = work(t);
   assert.throws(() => claim(dir, '사진:한서아', 2), /한도 0/);
-  approve(dir, '사진', 6);
-  claim(dir, '사진:한서아', 2);
-  assert.throws(() => claim(dir, '사진:한서아', 2), /작업 ID가 없습니다/);
+  approve(dir, '사진', 15); // 예전 문장 형식도 받는다.
+  claim(dir, [['사진:한서아', 2], ['사진:사무실', 3]]);
+  await run(dir, '작업', ['사진:한서아=img-1', '사진:사무실=img-2']);
+  assert.throws(() => claim(dir, [['컷:2', 5], ['컷:3', 6]]), /합계 11크레딧이 남은 생성 한도 10/);
+  assert.equal(loadReceipts(dir).기록.length, 2);
+  await run(dir, '접수', ['컷:3=10']);
+  // 제출 전 실패는 크레딧을 세지 않고 다시 접수할 수 있다.
+  await run(dir, '실패', ['컷:3', '요청 거부']);
+  assert.equal(spent(loadReceipts(dir)), 5);
+  claim(dir, '컷:3', 10);
+  await run(dir, '작업', ['컷:3=job-3']);
+  await run(dir, '실패', ['컷:3', 'nsfw']);
+  assert.equal(spent(loadReceipts(dir)), 15);
+  assert.throws(() => claim(dir, '컷:3', 1), /남은 생성 한도 0/);
+  assert.match(usage(dir), /사용 15\/15크레딧\(사진 5, 영상 10\)/);
 });
 
-test('재생성은 이전 영상을 보관하고 승인을 다시 받게 한다', async t => {
+test('예전 진행.json의 사진·영상 한도는 합쳐 읽는다', t => {
   const dir = work(t);
-  approve(dir, '영상', 20, '전체');
+  const p = loadProgress(dir);
+  writeFileSync(join(dir, '진행.json'), JSON.stringify({ ...p, 생성한도: { 사진: 5, 영상: 20 } }));
+  assert.equal(loadProgress(dir).생성한도, 25);
+});
+
+test('재생성은 이전 영상을 보관하고 같은 한도에서 다시 접수한다', async t => {
+  const dir = work(t);
+  approve(dir, 20);
   claim(dir, '컷:2', 5);
   await run(dir, '작업', ['컷:2', 'job-2']);
   writeFileSync(join(dir, 'b.mp4'), 'x');
   await complete(dir, '컷:2', join(dir, 'b.mp4'));
   regenerate(dir, 2, '얼굴 다름');
   assert.ok(!existsSync(join(dir, 'clips/02.mp4')));
-  assert.ok(!loadProgress(dir).승인컷.includes(2));
-  approve(dir, '영상', 5, '2');
-  assert.match(claim(dir, '컷:2', 5), /접수/);
+  assert.match(claim(dir, '컷:2', 5), /남은 생성 한도 10/);
 });
 
-test('컷 범위와 미디어 기록', t => {
-  const all = Array.from({ length: 15 }, (_, i) => i + 1);
-  assert.deepEqual(parseRange('1', all), [1]);
-  assert.deepEqual(parseRange('1-3,7', all), [1, 2, 3, 7]);
-  assert.equal(parseRange('전체', all).length, 15);
-  assert.throws(() => parseRange('20', all), /해당하는 컷이 없습니다/);
+test('미디어 기록', t => {
   const dir = work(t);
   writeFileSync(join(dir, 'p.png'), 'png');
   assert.match(media(dir, 'p.png'), /없음/);
