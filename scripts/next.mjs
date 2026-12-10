@@ -2,7 +2,7 @@
 // 사용법: node next.mjs <작품 폴더> [원문 파일 또는 참고 영상]   (파일을 주면 작품 폴더를 새로 만든다)
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { checkFile, checkPlan, parseReview } from './check.mjs';
+import { checkFile, checkPlan } from './check.mjs';
 import { clipFile, FILES, isMain, pad, readJson, readText } from './lib.mjs';
 import { current, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
 import { analyzed, VIDEO_EXT } from './reference.mjs';
@@ -93,63 +93,44 @@ export function decide(dir) {
   const input = readJson(join(dir, FILES.컷입력));
   const receipts = loadReceipts(dir);
   const now = current(receipts);
+  const cuts = input.컷;
+  const st = key => stateOf(now.get(key));
+  const left = p.생성한도 - spent(receipts);
 
-  // 2단계 · 기준 사진
+  // 2단계 · 견적과 승인 한 번(사진+영상 합계)
+  if (!p.생성한도) {
+    const seconds = cuts.reduce((s, c) => s + c.초, 0);
+    return say('견적', 2, `1단계 결과는 \`check.mjs <작품 폴더> 요약\` 출력 그대로 보여 주세요. 견적 요청을 받으면 references/higgsfield.md 「견적」대로 사진 ${input.사진.length}장 + 컷 ${cuts.length}개(${seconds}초) 합계·balance와 승인 문장 「<합계>크레딧 승인, 끝까지 만들어 줘」를 보여 주고, 승인받으면 \`record.mjs 생성한도 <크레딧>\`.`, '비용 견적 보여 줘');
+  }
+  const unclear = [...now.values()].find(r => stateOf(r) === '접수');
+  if (unclear) return say('접수 확인', 3, `${unclear.키}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출을 확인해 \`record.mjs 작업 ${unclear.키}=<id>\` 또는 \`record.mjs 실패 ${unclear.키}\`. 확인 전에는 다시 제출하지 마세요.`);
+  const more = (what, n) => say('생성 한도 추가', 3, `생성 한도 ${p.생성한도}크레딧 중 ${spent(receipts)}크레딧을 썼고 ${what} ${n}개가 남았습니다. 남은 견적과 balance를 보여 주고 한도를 늘릴지 물어 \`record.mjs 생성한도 <추가 크레딧>\`.`, '<금액>크레딧 추가 승인, 이어서 만들어 줘');
+
+  // 3단계 · 기준 사진 → 컷 생성 → 합본 (멈추지 않는다)
   const missing = input.사진.filter(s => !existsSync(join(dir, `images/영상참조/${s.id}.png`))).map(s => s.id);
   if (missing.length) {
-    const limit = p.생성한도.사진;
-    const busy = missing.some(id => ['접수', '제출'].includes(stateOf(now.get('사진:' + id))));
-    if (!limit) return say('사진 견적', 2, `1단계 결과는 \`check.mjs <작품 폴더> 요약\` 출력 그대로 보여 주세요. 사진 요청을 받으면 사진 ${input.사진.length}장 estimate_image_cost 합계·balance와 승인 문장 「사진 <합계>크레딧 승인, 사진 만들어 줘」를 보여 주고, 승인받으면 \`record.mjs 생성한도 사진 <크레딧>\`.`, '기준 사진 만들어 줘. 비용 견적 먼저 보여 줘');
-    if (!busy && spent(receipts, '사진') >= limit) return say('사진 생성 한도 추가', 2, `사진 생성 한도 ${limit}크레딧을 다 썼고 ${missing.length}장(${missing.join(',')})이 남았습니다. 남은 사진 견적과 balance를 보여 주고 생성 한도를 늘릴지 물으세요.`, '사진 생성 한도 추가');
-    return say('기준 사진', 2, agent('drama-image', `, 할 일: 기준 사진 ${missing.join(',')}`));
+    const busy = missing.some(id => st('사진:' + id) === '제출');
+    if (!busy && left <= 0) return more('사진', missing.length);
+    return say('기준 사진', 3, agent('drama-image', `, 할 일: 기준 사진 ${missing.join(',')}`));
   }
-
-  // 3~4단계 · 영상
-  const cuts = input.컷;
-  const reviewFile = join(dir, FILES.검수);
-  const review = existsSync(reviewFile) ? parseReview(readText(reviewFile)) : new Map();
   const has = n => existsSync(join(dir, clipFile(n)));
-  const reviewed = n => review.has(n) && mtime(join(dir, clipFile(n))) <= mtime(reviewFile);
-  const bad = cuts.filter(c => has(c.번호) && reviewed(c.번호) && !review.get(c.번호).통과);
-  if (bad.length) {
-    const c = bad[0];
-    return say('재생성 결정', 4, `컷 ${bad.map(x => x.번호).join(',')} 재생성 필요(컷 ${c.번호}: ${review.get(c.번호).이유}). 사용자에게 물어 재생성은 \`record.mjs 재생성 ${c.번호}\`, 그대로 쓰면 \`record.mjs 통과 ${c.번호}\`.`);
-  }
-  const approved = new Set(p.승인컷);
-  const todo = cuts.filter(c => approved.has(c.번호) && !has(c.번호));
+  const todo = cuts.filter(c => !has(c.번호));
   if (todo.length) {
-    const st = c => stateOf(now.get('컷:' + c.번호));
-    const unclear = todo.find(c => st(c) === '접수');
-    if (unclear) return say('접수 확인', 4, `컷 ${unclear.번호}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출을 확인해 \`record.mjs 작업 컷:${unclear.번호} <id>\` 또는 \`record.mjs 실패 컷:${unclear.번호}\`.`);
     const ready = c => !c.이어받기 || (has(c.번호 - 1) && existsSync(join(dir, `images/이어받기/${pad(c.번호)}.png`)));
-    const frame = todo.find(c => c.이어받기 && has(c.번호 - 1) && !ready(c) && !['제출', '완료'].includes(st(c)));
-    if (frame) return say('이어받기 프레임', 4, `\`reference-image.mjs <작품 폴더> lastframe ${clipFile(frame.번호 - 1)} ${pad(frame.번호)}\`로 컷 ${frame.번호}의 시작 프레임을 만드세요.`);
-    const submit = todo.filter(c => !['제출', '완료'].includes(st(c)) && ready(c)).map(c => c.번호);
-    if (submit.length) return say('컷 생성', 4, `컷 ${submit.join(',')} 제출: references/higgsfield.md 「컷 제출」대로 업로드→견적→\`record.mjs 접수\`→generate_video→\`record.mjs 작업\`. 독립 컷은 한꺼번에 제출하세요.`);
-    const waiting = todo.filter(c => st(c) === '제출').map(c => c.번호);
-    if (waiting.length) return say('컷 수신', 4, `jobs_wait로 컷 ${waiting.join(',')} 결과를 받고 완료된 컷마다 \`record.mjs 완료 컷:N <결과 URL>\`.`);
-    const blocked = todo.map(c => c.번호);
-    return say('컷 대기', 4, `컷 ${blocked.join(',')}는 앞 컷 결과를 기다립니다. 앞 컷 수신을 먼저 처리하세요.`);
-  }
-  const unreviewed = cuts.filter(c => has(c.번호) && !reviewed(c.번호)).map(c => c.번호);
-  if (unreviewed.length) return say('컷 검수', 4, agent('drama-image', `, 할 일: 컷 검수 ${unreviewed.join(',')}`));
-  const rest = cuts.filter(c => !approved.has(c.번호));
-  if (rest.length) {
-    const done = cuts.filter(c => has(c.번호)).map(c => c.번호);
-    const seconds = rest.reduce((s, c) => s + c.초, 0);
-    return say('영상 견적', 3, `${done.length ? `완료 컷 ${done.join(',')}과 검수.md를 보여 주세요. ` : '사진 모음(`reference-image.mjs <작품 폴더> preview images/영상참조`)을 보여 주세요. '}영상 요청을 받으면 컷 ${rest.map(c => c.번호).join(',')}(${seconds}초) 컷별 estimate_video_cost·합계·balance와 승인 문장을 보여 주고 승인받아 \`record.mjs 생성한도 영상 <크레딧> [컷 범위]\`.`,
-      done.length ? 'Kling 4.0 Flash [금액]크레딧 승인, 남은 컷 영상 만들어 줘' : '영상 견적 보여 줘');
+    const frame = todo.find(c => c.이어받기 && has(c.번호 - 1) && !ready(c) && st('컷:' + c.번호) !== '제출');
+    if (frame) return say('이어받기 프레임', 3, `\`reference-image.mjs <작품 폴더> lastframe ${clipFile(frame.번호 - 1)} ${pad(frame.번호)}\`로 컷 ${frame.번호}의 시작 프레임을 만드세요.`);
+    const submit = todo.filter(c => st('컷:' + c.번호) !== '제출' && ready(c)).map(c => c.번호);
+    if (submit.length && left <= 0) return more('컷', submit.length);
+    if (submit.length) return say('컷 생성', 3, `제출할 컷 ${submit.join(',')}. 한꺼번에 제출합니다: references/higgsfield.md 「컷 제출」대로 참조 업로드 → \`record.mjs 접수 컷:1=<견적> 컷:2=<견적>\` 한 번 → generate_video_batch → 작업 ID를 바로 \`record.mjs 작업 컷:1=<id> 컷:2=<id>\`. 묻지 말고 진행하세요.`);
+    const waiting = todo.filter(c => st('컷:' + c.번호) === '제출').map(c => c.번호);
+    if (waiting.length) return say('컷 수신', 3, `jobs_wait로 컷 ${waiting.join(',')} 결과를 함께 기다리고 완료된 컷마다 \`record.mjs 완료 컷:N <결과 URL>\`. 실패 컷은 \`record.mjs 실패 컷:N <상태>\` 뒤 다시 제출합니다.`);
+    return say('컷 대기', 3, `컷 ${todo.map(c => c.번호).join(',')}는 앞 컷 결과를 기다립니다. 앞 컷 수신을 먼저 처리하세요.`);
   }
 
-  // 5~6단계 · 합본과 결과 확인
   const final = join(dir, FILES.최종);
   const newest = Math.max(...cuts.map(c => mtime(join(dir, clipFile(c.번호)))));
-  const joinCmd = `\`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\``;
-  if (!existsSync(final) || mtime(final) < newest) return p.설정.자동
-    ? say('합본', 5, `자동 모드: 멈추지 말고 ${joinCmd}를 실행하세요.`)
-    : say('합본', 5, `4단계 결과(컷별 MP4·검수.md)를 보여 주고, 합본 요청을 받으면 ${joinCmd}.`, '합본 만들어 줘');
-  if (!p.결과확인) return say('결과 확인', 6, 'final.mp4를 보여 주고 사용자 검수 결과를 받으세요. 문제 컷은 `record.mjs 재생성 <컷>`, 이상 없으면 `record.mjs 확인`.', '검수 결과: 3번 컷 발음 정상, 화면 이상 없음');
-  return say('완료', 6, `완성: final.mp4. 사용 크레딧은 \`record.mjs 사용\`으로 보고하세요.`);
+  if (!existsSync(final) || mtime(final) < newest) return say('합본', 3, `멈추지 말고 \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`로 컷을 순서대로 합쳐 final.mp4를 만드세요.`);
+  return say('완료', 3, 'final.mp4를 전달하고 사용 크레딧(`record.mjs 사용`)을 보고하세요. 바꾸고 싶은 컷이 있으면 `record.mjs 재생성 <컷>` 뒤 다시 실행합니다.');
 }
 
 export function format(step) {

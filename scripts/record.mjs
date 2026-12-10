@@ -1,22 +1,27 @@
-// 진행.json·접수.json 기록. 유료 제출의 중복을 막고 승인 한도를 지킨다.
+// 진행.json·접수.json 기록. 유료 제출의 중복을 막고 승인한 생성 한도(사진+영상 합계)를 지킨다.
 // 사용법: node record.mjs <작품 폴더> <명령> [값...]  (명령 목록은 아래 HELP)
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fetchTo } from './higgsfield-media.mjs';
-import { clipFile, FILES, fileHash, isMain, pad, readJson, readText, saveJson } from './lib.mjs';
+import { clipFile, FILES, fileHash, isMain, pad, readJson, saveJson } from './lib.mjs';
 
-export const DEFAULTS = { 화질: '720p', 비율: '9:16', 영상모델: 'kling_4_0_flash', 자막: true, 화풍: '실사풍', 길이: 60, 자동: false };
-const HELP = `명령: 설정 키=값… | 생성한도 사진 <크레딧> | 생성한도 영상 <크레딧> [전체|1|1-3|1,4] | 접수 <컷:N|사진:id> <견적> |
-작업 <키> <job_id> | 완료 <키> <결과 URL|파일> | 실패 <키> [사유] | 재생성 <컷번호> [사유] | 통과 <컷번호> |
-미디어 <파일> [media_id] | 기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 변경 <각색|얼굴만> <바꿀 점> | 확인 | 사용`;
+export const DEFAULTS = { 화질: '480p', 비율: '9:16', 영상모델: 'seedance_2_5_flash', 자막: true, 화풍: '실사풍', 길이: 60 };
+const HELP = `명령: 설정 키=값… | 생성한도 <크레딧> | 접수 <키>=<견적>… | 작업 <키>=<job_id>… |
+완료 <키> <결과 URL|파일> | 실패 <키> [사유] | 재생성 <컷번호> [사유] | 미디어 <파일> [media_id] |
+기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 변경 <각색|얼굴만> <바꿀 점> | 사용   (키: 컷:N 또는 사진:id)`;
 
-export const loadProgress = dir => readJson(join(dir, FILES.진행), null);
+// 생성 한도는 사진·영상을 합친 크레딧 하나다(예전 { 사진, 영상 } 기록은 합쳐 읽는다).
+export function loadProgress(dir) {
+  const p = readJson(join(dir, FILES.진행), null);
+  if (p && typeof p.생성한도 === 'object') p.생성한도 = Object.values(p.생성한도 ?? {}).reduce((s, v) => s + (Number(v) || 0), 0);
+  return p;
+}
 export const saveProgress = (dir, p) => saveJson(join(dir, FILES.진행), p);
 export const loadReceipts = dir => readJson(join(dir, FILES.접수), { 기록: [], 미디어: {} });
 const saveReceipts = (dir, r) => saveJson(join(dir, FILES.접수), r);
 
 export function newProgress(title) {
-  return { 제목: title, 설정: { ...DEFAULTS }, 생성한도: { 사진: 0, 영상: 0 }, 승인컷: [], 결과확인: false };
+  return { 제목: title, 설정: { ...DEFAULTS }, 생성한도: 0 };
 }
 
 // 키마다 마지막 기록이 현재 상태다.
@@ -26,9 +31,10 @@ export function current(receipts) {
   return map;
 }
 export const kindOf = key => key.startsWith('사진:') ? '사진' : '영상';
+// kind를 주면 사진·영상 중 하나만 센다.
 export function spent(receipts, kind) {
   // 제출한 작업은 실패해도 보수적으로 사용으로 센다(환불이 확인되면 사용자가 한도를 늘린다).
-  return receipts.기록.filter(r => !r.미제출 && kindOf(r.키) === kind).reduce((s, r) => s + r.크레딧, 0);
+  return receipts.기록.filter(r => !r.미제출 && (!kind || kindOf(r.키) === kind)).reduce((s, r) => s + r.크레딧, 0);
 }
 
 export function targetOf(key) {
@@ -37,50 +43,52 @@ export function targetOf(key) {
   return m[1] ? clipFile(Number(m[2])) : `images/기준/${m[4]}.png`;
 }
 
-export function parseRange(text, all) {
-  if (!text || text === '전체') return all;
-  const out = new Set();
-  for (const part of text.split(',')) {
-    const [a, b = a] = part.split('-').map(Number);
-    if (!Number.isInteger(a) || !Number.isInteger(b) || a > b) throw new Error('컷 범위는 1, 1-3, 1,4 처럼 적으세요.');
-    for (let n = a; n <= b; n++) if (all.includes(n)) out.add(n);
-  }
-  if (!out.size) throw new Error('컷 범위에 해당하는 컷이 없습니다.');
-  return [...out].sort((x, y) => x - y);
+// `키=값 키=값` 또는 `키 값` 형식을 [키, 값] 목록으로 읽는다.
+export function pairs(args) {
+  if (args.length === 2 && !args[0].includes('=') && !args[1].includes('=')) return [[args[0], args[1]]];
+  return args.map(a => {
+    const i = a.lastIndexOf('=');
+    if (i < 1) throw new Error('키=값 형식으로 적으세요: ' + a);
+    return [a.slice(0, i), a.slice(i + 1)];
+  });
 }
 
-const allCuts = dir => (readJson(join(dir, FILES.컷입력), { 컷: [] }).컷 ?? []).map(c => c.번호);
-
-export function approve(dir, kind, credits, range) {
+// 사용자가 숫자로 승인한 총 크레딧(사진+영상)을 생성 한도에 더한다. 앞의 사진·영상 말은 무시한다.
+export function approve(dir, ...args) {
+  const credits = args.find(a => a != null && !['사진', '영상', '전체'].includes(String(a)));
   const p = loadProgress(dir);
-  const n = Number(String(credits).replace(/[,\s]|크레딧/g, ''));
+  const n = Number(String(credits ?? '').replace(/[,\s]|크레딧/g, ''));
   if (!(n > 0)) throw new Error('승인한 크레딧을 숫자로 적으세요.');
-  if (!(kind in p.생성한도)) throw new Error('생성한도 사진 또는 생성한도 영상으로 적으세요.');
-  p.생성한도[kind] += n;
-  if (kind === '영상') {
-    p.승인컷 = [...new Set([...p.승인컷, ...parseRange(range, allCuts(dir))])].sort((a, b) => a - b);
-  }
+  p.생성한도 += n;
   saveProgress(dir, p);
-  return `${kind} 생성 한도 ${p.생성한도[kind]}크레딧${kind === '영상' ? `, 승인 컷 ${p.승인컷.join(',')}` : ''}`;
+  return `생성 한도 ${p.생성한도}크레딧`;
 }
 
-// 유료 제출 직전 선점. 같은 키가 접수·제출·완료 상태면 거부한다.
-export function claim(dir, key, credits) {
-  targetOf(key);
-  const n = Number(credits);
-  if (!(n >= 0)) throw new Error('견적 크레딧을 숫자로 적으세요.');
+// 유료 제출 직전 선점. 여러 키를 한꺼번에 받는다. 같은 키가 접수·제출·완료 상태이거나 합계가 남은 한도를 넘으면 하나도 적지 않는다.
+export function claim(dir, list, credits) {
+  if (typeof list === 'string') list = [[list, credits]];
+  const rows = list.map(([key, credits]) => {
+    targetOf(key);
+    const n = Number(credits);
+    if (!(n >= 0)) throw new Error(`${key}: 견적 크레딧을 숫자로 적으세요.`);
+    return [key, n];
+  });
   const p = loadProgress(dir);
   const r = loadReceipts(dir);
-  const now = current(r).get(key);
-  if (now?.상태 === '접수' && !now.작업) throw new Error(`${key}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출 여부를 확인하고 \`작업 ${key} <id>\` 또는 \`실패 ${key}\`로 기록하세요.`);
-  if (['접수', '제출', '완료'].includes(now?.상태)) throw new Error(`${key}는 이미 ${now.상태} 상태입니다(작업 ${now.작업 ?? '-'}). 다시 제출하지 마세요.`);
-  const kind = kindOf(key);
-  if (kind === '영상' && !p.승인컷.includes(Number(key.slice(2)))) throw new Error(`${key}는 승인되지 않은 컷입니다. 영상 견적 승인을 먼저 받으세요.`);
-  const left = p.생성한도[kind] - spent(r, kind);
-  if (n > left) throw new Error(`${key} 견적 ${n}크레딧이 남은 ${kind} 생성 한도 ${left}크레딧을 넘습니다. 제출하지 말고 사용자에게 생성 한도를 늘릴지 물으세요.`);
-  r.기록.push({ 키: key, 상태: '접수', 크레딧: n, 시각: new Date().toISOString() });
+  const now = current(r);
+  for (const [key] of rows) {
+    const row = now.get(key);
+    if (row?.상태 === '접수' && !row.작업) throw new Error(`${key}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출 여부를 확인하고 \`작업 ${key}=<id>\` 또는 \`실패 ${key}\`로 기록하세요.`);
+    if (['접수', '완료'].includes(row?.상태)) throw new Error(`${key}는 이미 ${row.작업 && row.상태 === '접수' ? '제출' : row.상태} 상태입니다(작업 ${row.작업 ?? '-'}). 다시 제출하지 마세요.`);
+  }
+  if (new Set(rows.map(([k]) => k)).size !== rows.length) throw new Error('같은 키를 두 번 적었습니다.');
+  const total = rows.reduce((s, [, n]) => s + n, 0);
+  const left = p.생성한도 - spent(r);
+  if (total > left) throw new Error(`견적 합계 ${total}크레딧이 남은 생성 한도 ${left}크레딧을 넘습니다. 제출하지 말고 사용자에게 생성 한도를 늘릴지 물으세요.`);
+  const at = new Date().toISOString();
+  for (const [key, n] of rows) r.기록.push({ 키: key, 상태: '접수', 크레딧: n, 시각: at });
   saveReceipts(dir, r);
-  return `${key} 접수(${n}크레딧, 남은 ${kind} 생성 한도 ${left - n}). 이제 generate_video/generate_image를 한 번만 호출하세요.`;
+  return `${rows.map(([k]) => k).join(', ')} 접수(${total}크레딧, 남은 생성 한도 ${left - total}). 이제 각각 한 번만 제출하고 작업 ID를 바로 \`작업\`으로 적으세요.`;
 }
 
 // 제출: 작업 ID만 붙인다(상태는 접수 유지). 그 밖에는 상태를 바꾼다.
@@ -114,20 +122,7 @@ export function regenerate(dir, cut, reason = '') {
   }
   const r = loadReceipts(dir);
   if (current(r).get(key)) mark(dir, key, '폐기', { 사유: reason });
-  const p = loadProgress(dir);
-  p.승인컷 = p.승인컷.filter(n => n !== Number(cut));
-  saveProgress(dir, p);
-  return `컷 ${cut} 재생성 대기(이전 영상은 clips/폐기/에 보관). 영상 견적 승인을 다시 받으세요.`;
-}
-
-// 검수.md 표에서 해당 컷 판정을 통과(사용자)로 바꾼다.
-export function pass(dir, cut) {
-  const file = join(dir, FILES.검수);
-  const text = existsSync(file) ? readText(file) : '| 컷 | 판정 | 이유 |\n|---|---|---|\n';
-  const row = new RegExp(`^\\|\\s*${Number(cut)}\\s*\\|.*$`, 'm');
-  const line = `| ${Number(cut)} | 통과 | 사용자 확인 |`;
-  writeFileSync(file, row.test(text) ? text.replace(row, line) : text.trimEnd() + '\n' + line + '\n');
-  return `컷 ${cut} 통과로 기록`;
+  return `컷 ${cut} 재생성 대기(이전 영상은 clips/폐기/에 보관). 남은 생성 한도 안에서 다시 제출합니다.`;
 }
 
 // 같은 바이트의 파일은 이미 올린 media_id를 다시 쓴다.
@@ -163,7 +158,7 @@ export function plan(dir, action, value) {
 
 export function usage(dir) {
   const p = loadProgress(dir), r = loadReceipts(dir);
-  return ['사진', '영상'].map(k => `${k} ${spent(r, k)}/${p.생성한도[k]}크레딧`).join(', ');
+  return `사용 ${spent(r)}/${p.생성한도}크레딧(사진 ${spent(r, '사진')}, 영상 ${spent(r, '영상')})`;
 }
 
 export async function run(dir, command, args) {
@@ -174,18 +169,21 @@ export async function run(dir, command, args) {
       for (const pair of args) {
         const [k, v] = pair.split('=');
         if (!(k in DEFAULTS) || v === undefined) throw new Error('설정 키: ' + Object.keys(DEFAULTS).join(', '));
-        p.설정[k] = ['자막', '자동'].includes(k) ? /^(예|켜기|on|true|1)$/i.test(v) : k === '길이' ? Number(v) : v;
+        p.설정[k] = k === '자막' ? /^(예|켜기|on|true|1)$/i.test(v) : k === '길이' ? Number(v) : v;
       }
       saveProgress(dir, p);
       return JSON.stringify(p.설정);
     }
-    case '생성한도': case '승인': return approve(dir, args[0], args[1], args[2]);
-    case '접수': return claim(dir, args[0], args[1]);
-    case '작업': if (!args[1]) throw new Error('작업 ID를 적으세요.'); mark(dir, args[0], '제출', { 작업: args[1] }); return `${args[0]} 제출 기록(작업 ${args[1]})`;
+    case '생성한도': case '승인': return approve(dir, ...args);
+    case '접수': return claim(dir, pairs(args));
+    case '작업': {
+      const list = pairs(args);
+      for (const [key, id] of list) { if (!id) throw new Error(`${key}: 작업 ID를 적으세요.`); mark(dir, key, '제출', { 작업: id }); }
+      return `${list.map(([k, id]) => `${k}(작업 ${id})`).join(', ')} 제출 기록`;
+    }
     case '완료': return complete(dir, args[0], args[1]);
     case '실패': mark(dir, args[0], '실패', { 사유: args.slice(1).join(' ') }); return `${args[0]} 실패 기록. 다시 제출할 수 있습니다.`;
     case '재생성': return regenerate(dir, args[0], args.slice(1).join(' '));
-    case '통과': return pass(dir, args[0]);
     case '미디어': return media(dir, args[0], args[1]);
     case '기획': return plan(dir, args[0], args.slice(1).join(' '));
     case '변경': {
@@ -197,7 +195,6 @@ export async function run(dir, command, args) {
       saveProgress(dir, p);
       return `참고 영상 ${args[0]}: ${p.참고.변경}`;
     }
-    case '확인': { const p = loadProgress(dir); p.결과확인 = true; saveProgress(dir, p); return '결과 확인 기록'; }
     case '사용': return usage(dir);
     default: throw new Error(HELP);
   }

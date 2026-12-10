@@ -1,11 +1,10 @@
 // gen-input(8f42aa7)의 reference-image 테스트를 새 경로 규칙에 맞춘 것.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pngInfo, solidPng } from '../scripts/png.mjs';
-import { clipTile, lastFrame, mainPanel, previewImage, readPixels, videoReference } from '../scripts/reference-image.mjs';
+import { lastFrame, mainPanel, previewImage, readPixels, videoReference } from '../scripts/reference-image.mjs';
 import { hasFfmpeg, makeClip, tempDir } from './helpers.mjs';
 
 function folder(t) {
@@ -61,14 +60,10 @@ test('확인용 사본과 모음은 긴 변 768px 이하', t => {
   assert.ok(Math.max(info.width, info.height) <= 768);
 });
 
-test('컷 검수 타일 한 장과 이어받기 마지막 프레임', { skip: !hasFfmpeg && 'ffmpeg 없음' }, t => {
+test('이어받기 마지막 프레임', { skip: !hasFfmpeg && 'ffmpeg 없음' }, t => {
   const dir = folder(t);
   mkdirSync(join(dir, 'clips'));
   makeClip(join(dir, 'clips/01.mp4'), 2, '1080x1920');
-  const tile = clipTile(dir, 'clips/01.mp4', 6);
-  const size = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', join(dir, tile.file)], { encoding: 'utf8' })
-    .trim().split(',').map(Number);
-  assert.ok(Math.max(...size) <= 768, size.join('x'));
   const frame = lastFrame(dir, 'clips/01.mp4', 2);
   assert.equal(frame.file, 'images/이어받기/02.png');
   assert.equal(pngInfo(readFileSync(join(dir, frame.file))).height, 1920);

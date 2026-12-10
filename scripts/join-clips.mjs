@@ -61,7 +61,7 @@ const stamp = s => {
   return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
 };
 
-// 컷 대사를 실제 클립 길이에 맞춘 SRT로 만든다. 발화 시각을 정확히 맞추려면 결과 확인 때 사용자가 조정한다.
+// 컷 대사를 실제 클립 길이에 맞춘 SRT로 만든다(대사 글자 수 비율로 나눈 근사 시각).
 export function subtitles(cuts, durations) {
   let at = 0, n = 0;
   const out = [];

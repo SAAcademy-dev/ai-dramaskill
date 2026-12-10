@@ -21,7 +21,7 @@ test('대본·콘티 형식 오류를 알려 준다', () => {
   assert.equal(checkScript('본문만 있음').errors.length, 2);
   const bad = checkBoard('## 인물\n## 장소\n## 컷\n| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|\n| 2 | 1 | 30 | 와이드 |  | - | 안녕 | 아니오 |');
   assert.ok(bad.errors.some(e => /컷 번호/.test(e)));
-  assert.ok(bad.errors.some(e => /3~20/.test(e)));
+  assert.ok(checkBoard('## 인물\n## 장소\n## 컷\n| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|\n| 1 | 1 | 0 | 와이드 | 걷는다 | - | - | 아니오 |').errors.some(e => /4~30/.test(e)));
   assert.ok(bad.errors.some(e => /화자/.test(e)));
 });
 
@@ -42,6 +42,15 @@ test('기계적으로 고칠 수 있는 것은 고친다: 콘티 값, 대사 줄
   assert.ok(fixed.프롬프트.includes('한서아: “퇴근은 제 권리예요.”'));
   assert.ok(r.data.컷[1].프롬프트.includes('박팀장: “서아 씨, 또 연휴에 붙여서 연차네요. 혹시 이유가 있어요?”\n한서아: “이유가 어딨어요? 당연한 권리죠.”'));
   assert.ok(fixed.프롬프트.endsWith(NO_INSERT));
+});
+
+test('컷 길이는 영상 모델 범위 4~30초로 맞춘다', () => {
+  const cuts = board.cuts.map(c => ({ ...c }));
+  cuts[0].초 = 3; cuts[1].초 = 40;
+  const r = checkCutInput(base(), cuts);
+  assert.equal(r.data.컷[0].초, 4);
+  assert.equal(r.data.컷[1].초, 30);
+  assert.ok(r.fixes.some(f => /3초를 4초로/.test(f)));
 });
 
 test('프롬프트 길이는 대사·고정 문구를 빼고 400자까지', () => {
@@ -95,7 +104,7 @@ test('총 길이가 목표의 1.5배를 넘으면 줄이라고 한다', () => {
 test('요약은 장면별 컷 범위·배역·사진 예시를 보여 준다', async () => {
   const { summarize } = await import('../scripts/check.mjs');
   const out = summarize(fixture);
-  assert.match(out, /컷 9개 · 총 63초 · 기준 사진 6장/);
+  assert.match(out, /컷 9개 · 총 64초 · 기준 사진 6장/);
   assert.match(out, /\| 3–4 \| 13 \| 3 \|/);
   assert.match(out, /배역: 한서아, 박팀장, 사장/);
   assert.match(out, /사진 프롬프트 예시\(한서아\)/);

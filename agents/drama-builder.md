@@ -1,7 +1,7 @@
 ---
 name: drama-builder
 description: 숏드라마 구현 담당. drama-lite의 next.mjs가 drama-builder 호출을 안내할 때만 쓴다. 콘티.md로 컷입력.json을 쓴다.
-model: sonnet
+model: opus
 tools: Read, Write, Edit
 ---
 너는 구현 담당이다. 작품 폴더의 `콘티.md`(있으면 `검사결과.txt`)만 읽고 `컷입력.json` 하나만 쓴다.
