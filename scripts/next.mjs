@@ -82,7 +82,7 @@ export function decide(dir) {
   if (missing.length) {
     const limit = p.생성한도.사진;
     const busy = missing.some(id => ['접수', '제출'].includes(stateOf(now.get('사진:' + id))));
-    if (!limit) return say('사진 견적', 2, `1단계 결과(장면 목록·컷 수·배역·장소·소품·사진 프롬프트 예시)를 보여 주세요. 사진 요청을 받으면 사진 ${input.사진.length}장 estimate_image_cost 견적과 balance를 보여 주고 승인받아 \`record.mjs 생성한도 사진 <크레딧>\`.`, '기준 사진 만들어 줘. 비용 견적 먼저 보여 줘');
+    if (!limit) return say('사진 견적', 2, `1단계 결과는 \`check.mjs <작품 폴더> 요약\` 출력 그대로 보여 주세요. 사진 요청을 받으면 사진 ${input.사진.length}장 estimate_image_cost 합계·balance와 승인 문장 「사진 <합계>크레딧 승인, 사진 만들어 줘」를 보여 주고, 승인받으면 \`record.mjs 생성한도 사진 <크레딧>\`.`, '기준 사진 만들어 줘. 비용 견적 먼저 보여 줘');
     if (!busy && spent(receipts, '사진') >= limit) return say('사진 생성 한도 추가', 2, `사진 생성 한도 ${limit}크레딧을 다 썼고 ${missing.length}장(${missing.join(',')})이 남았습니다. 남은 사진 견적과 balance를 보여 주고 생성 한도를 늘릴지 물으세요.`, '사진 생성 한도 추가');
     return say('기준 사진', 2, agent('drama-image', `, 할 일: 기준 사진 ${missing.join(',')}`));
   }
@@ -121,13 +121,16 @@ export function decide(dir) {
     const done = cuts.filter(c => has(c.번호)).map(c => c.번호);
     const seconds = rest.reduce((s, c) => s + c.초, 0);
     return say('영상 견적', 3, `${done.length ? `완료 컷 ${done.join(',')}과 검수.md를 보여 주세요. ` : '사진 모음(`reference-image.mjs <작품 폴더> preview images/영상참조`)을 보여 주세요. '}영상 요청을 받으면 컷 ${rest.map(c => c.번호).join(',')}(${seconds}초) 컷별 estimate_video_cost·합계·balance와 승인 문장을 보여 주고 승인받아 \`record.mjs 생성한도 영상 <크레딧> [컷 범위]\`.`,
-      done.length ? '[금액]크레딧 승인, 남은 컷 영상 만들어 줘' : '콘티 만들고 영상 견적 보여 줘');
+      done.length ? 'Kling 4.0 Flash [금액]크레딧 승인, 남은 컷 영상 만들어 줘' : '영상 견적 보여 줘');
   }
 
   // 5~6단계 · 합본과 결과 확인
   const final = join(dir, FILES.최종);
   const newest = Math.max(...cuts.map(c => mtime(join(dir, clipFile(c.번호)))));
-  if (!existsSync(final) || mtime(final) < newest) return say('합본', 5, `4단계 결과(컷별 MP4·검수.md)를 보여 주고, 합본 요청을 받으면 \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`.`, '합본 만들어 줘');
+  const joinCmd = `\`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\``;
+  if (!existsSync(final) || mtime(final) < newest) return p.설정.자동
+    ? say('합본', 5, `자동 모드: 멈추지 말고 ${joinCmd}를 실행하세요.`)
+    : say('합본', 5, `4단계 결과(컷별 MP4·검수.md)를 보여 주고, 합본 요청을 받으면 ${joinCmd}.`, '합본 만들어 줘');
   if (!p.결과확인) return say('결과 확인', 6, 'final.mp4를 보여 주고 사용자 검수 결과를 받으세요. 문제 컷은 `record.mjs 재생성 <컷>`, 이상 없으면 `record.mjs 확인`.', '검수 결과: 3번 컷 발음 정상, 화면 이상 없음');
   return say('완료', 6, `완성: final.mp4. 사용 크레딧은 \`record.mjs 사용\`으로 보고하세요.`);
 }

@@ -38,7 +38,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   for (const id of ['한서아', '박팀장', '사장', '사무실', '회의실']) { claim(dir, `사진:${id}`, 2); await run(dir, '작업', [`사진:${id}`, 'img']); }
   assert.match(step('사진 생성 한도 추가').할일, /명품가방/);
   writeFileSync(join(dir, 'images/영상참조/명품가방.png'), 'x');
-  assert.equal(step('영상 견적').사용자, '콘티 만들고 영상 견적 보여 줘');
+  assert.equal(step('영상 견적').사용자, '영상 견적 보여 줘');
 
   // 1번 컷만 승인
   approve(dir, '영상', 10, '1');

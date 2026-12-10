@@ -1,5 +1,5 @@
 // 담당 결과 파일 검사: 대본.md, 콘티.md, 컷입력.json. 기계적으로 고칠 수 있는 것은 고쳐서 저장한다.
-// 사용법: node check.mjs <작품 폴더> [대본|콘티|컷입력]
+// 사용법: node check.mjs <작품 폴더> [대본|콘티|컷입력|요약]
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { FILES, isMain, readJson, readText, saveJson } from './lib.mjs';
@@ -74,7 +74,7 @@ export function parseBoard(text) {
 }
 const clean = v => (v ?? '').replace(/^[-–—]$/, '').replace(/^["“](.*)["”]$/, '$1').trim();
 
-export function checkBoard(text, refCuts = 0) {
+export function checkBoard(text, refCuts = 0, target = 0) {
   const errors = [];
   for (const section of ['인물', '장소', '컷']) if (!new RegExp(`^## ${section}`, 'm').test(text)) errors.push(`\`## ${section}\` 절이 필요합니다.`);
   const cuts = parseBoard(text);
@@ -87,6 +87,7 @@ export function checkBoard(text, refCuts = 0) {
     if (refCuts && !(Number.isInteger(c.원본컷) && c.원본컷 >= 1 && c.원본컷 <= refCuts)) errors.push(`컷 ${c.번호}: 원본컷 칸에 참고 영상 컷 번호(1~${refCuts})를 적으세요.`);
   });
   const total = cuts.reduce((s, c) => s + (c.초 || 0), 0);
+  if (target && total > target * 1.5) errors.push(`총 ${total}초가 목표 ${target}초보다 많이 깁니다. 같은 감정의 반응·이동 컷을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
   return { errors, cuts, summary: `컷 ${cuts.length}개, 합계 ${total}초` };
 }
 
@@ -107,6 +108,8 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
     if (!KINDS.includes(p.종류)) errors.push(`${where}: 종류는 ${KINDS.join('·')} 중 하나입니다.`);
     if (typeof p.프롬프트 !== 'string' || !p.프롬프트.trim()) errors.push(`${where}: 프롬프트가 비었습니다.`);
     else if (style && !p.프롬프트.includes(화풍)) { p.프롬프트 = p.프롬프트.trim() + ' ' + style; fixes.push(`${where}: 화풍 문구 추가`); }
+    const loud = typeof p.프롬프트 === 'string' && exaggerated(p.프롬프트);
+    if (loud) errors.push(`${where}: 외형 특징에 크기·강조 수식어를 붙이지 마세요(“작은 점 하나”처럼 담백하게): “${loud}”`);
     if (typeof p.프롬프트 === 'string' && chars(p.프롬프트) > 600) errors.push(`${where}: 사진 프롬프트가 ${chars(p.프롬프트)}자입니다. 600자 이내로 줄이세요.`);
   });
   if (boardCuts && cuts.length !== boardCuts.length) errors.push(`콘티는 ${boardCuts.length}컷, 컷입력은 ${cuts.length}컷입니다. 콘티의 컷마다 하나씩 쓰세요.`);
@@ -162,7 +165,8 @@ export function checkFile(dir, kind) {
   if (kind === '대본') result = checkScript(readText(file));
   const progress = readJson(join(dir, FILES.진행), {});
   const refCuts = progress.참고 ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
-  if (kind === '콘티') result = checkBoard(readText(file), refCuts);
+  const target = progress.참고 ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
+  if (kind === '콘티') result = checkBoard(readText(file), refCuts, target);
   if (kind === '컷입력') {
     const board = checkBoard(existsSync(join(dir, FILES.콘티)) ? readText(join(dir, FILES.콘티)) : '');
     let data;
@@ -178,9 +182,32 @@ function report(dir, kind, result) {
   return result;
 }
 
+// 1단계 결과 요약: 메인이 파일을 직접 읽지 않고 이 출력만 사용자에게 보여 준다.
+export function summarize(dir) {
+  const board = checkBoard(readText(join(dir, FILES.콘티)));
+  const input = readJson(join(dir, FILES.컷입력), { 사진: [] });
+  const text = readText(join(dir, FILES.콘티));
+  const names = section => (text.split(new RegExp(`^## ${section}`, 'm'))[1] ?? '').split(/^## /m)[0]
+    .split('\n').filter(l => /^- /.test(l)).map(l => l.slice(2).split(/[:：]/)[0].trim());
+  const scenes = new Map();
+  for (const c of board.cuts) {
+    const s = scenes.get(c.장면) ?? { from: c.번호, to: c.번호, 초: 0, 대사: 0 };
+    Object.assign(s, { to: c.번호, 초: s.초 + c.초, 대사: s.대사 + (c.대사 ? 1 : 0) });
+    scenes.set(c.장면, s);
+  }
+  const scriptScenes = readText(join(dir, FILES.대본)).split('\n').filter(l => /^## /.test(l)).map(l => l.slice(3).trim());
+  const total = board.cuts.reduce((s, c) => s + c.초, 0);
+  const person = input.사진.find(p => p.종류 === '인물');
+  return [`컷 ${board.cuts.length}개 · 총 ${total}초 · 기준 사진 ${input.사진.length}장`, '', '| 장면 | 컷 | 초 | 대사 컷 |', '|---|---|---|---|',
+    ...[...scenes].map(([n, s], i) => `| ${scriptScenes[i] ?? n} | ${s.from}–${s.to} | ${s.초} | ${s.대사} |`), '',
+    `배역: ${names('인물').join(', ')}`, `장소: ${names('장소').join(', ')}`, `소품: ${names('소품').join(', ') || '없음'}`,
+    person ? `사진 프롬프트 예시(${person.id}): ${person.프롬프트}` : ''].join('\n').trim();
+}
+
 if (isMain(import.meta.url)) {
   const [dir, kind] = process.argv.slice(2);
-  if (!dir) { console.error('사용법: node check.mjs <작품 폴더> [대본|콘티|컷입력]'); process.exit(1); }
+  if (kind === '요약') { console.log(summarize(resolve(dir))); process.exit(0); }
+  if (!dir) { console.error('사용법: node check.mjs <작품 폴더> [대본|콘티|컷입력|요약]'); process.exit(1); }
   let failed = false;
   for (const k of kind ? [kind] : ['대본', '콘티', '컷입력']) {
     const r = checkFile(resolve(dir), k);

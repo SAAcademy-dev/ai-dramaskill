@@ -74,3 +74,25 @@ test('콘티와 컷 수가 다르면 오류', () => {
   data.컷.pop();
   assert.ok(checkCutInput(data, board.cuts).errors.some(e => /콘티는 15컷/.test(e)));
 });
+
+test('사진 프롬프트의 외형 과장도 막는다', () => {
+  const data = base();
+  data.사진[0].프롬프트 = '20대 여성 정면 상반신, 왼쪽 뺨에 큰 점 하나가 눈에 띄게, 글자 없음';
+  assert.ok(checkCutInput(data, board.cuts).errors.some(e => /사진.*크기·강조/.test(e)));
+});
+
+test('총 길이가 목표의 1.5배를 넘으면 줄이라고 한다', () => {
+  const text = readFileSync(join(fixture, '콘티.md'), 'utf8');
+  assert.equal(checkBoard(text, 0, 60).errors.length, 0);
+  assert.ok(checkBoard(text, 0, 30).errors.some(e => /목표 30초/.test(e)));
+});
+
+test('요약은 장면별 컷 범위·배역·사진 예시를 보여 준다', async () => {
+  const { summarize } = await import('../scripts/check.mjs');
+  const out = summarize(fixture);
+  assert.match(out, /컷 15개 · 총 61초 · 기준 사진 6장/);
+  assert.match(out, /\| 1–2 \| 8 \|/);
+  assert.match(out, /배역: 한서아, 박팀장/);
+  assert.match(out, /사진 프롬프트 예시\(한서아\)/);
+  assert.ok(out.length < 1500);
+});
