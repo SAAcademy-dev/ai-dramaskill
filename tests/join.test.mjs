@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { joinProject, probe, subtitles } from '../scripts/join-clips.mjs';
+import { hasFfmpeg, makeClip, sampleWork } from './helpers.mjs';
+
+test('자막 SRT는 실제 클립 길이로 대사 컷에만 만든다', () => {
+  const srt = subtitles([{ 대사: '' }, { 대사: '안녕하세요' }], [2, 3]);
+  assert.equal(srt, '1\n00:00:02,300 --> 00:00:04,850\n안녕하세요\n');
+});
+
+test('작품 폴더 합본: 콘티 순서, 중앙 자막, 자막 전 합본 보관', { skip: !hasFfmpeg && 'ffmpeg 없음' }, t => {
+  const dir = sampleWork(t, ['컷입력.json']);
+  const data = JSON.parse(readFileSync(join(dir, '컷입력.json'), 'utf8'));
+  data.컷 = data.컷.slice(0, 3);
+  data.컷[2].대사 = '테스트 대사';
+  writeFileSync(join(dir, '컷입력.json'), JSON.stringify(data));
+  mkdirSync(join(dir, 'clips'));
+  makeClip(join(dir, 'clips/01.mp4'), 1);
+  makeClip(join(dir, 'clips/02.mp4'), 2);
+  makeClip(join(dir, 'clips/03.mp4'), 1, '216x384');
+  const out = joinProject(dir);
+  assert.match(out, /3컷/);
+  const final = probe(join(dir, 'final.mp4'));
+  assert.ok(Math.abs(final.duration - 4) < 0.2, String(final.duration));
+  assert.deepEqual([final.video.width, final.video.height], [108, 192]);
+  assert.ok(final.audio);
+  assert.ok(existsSync(join(dir, '합본-자막전.mp4')));
+  assert.match(readFileSync(join(dir, '자막.srt'), 'utf8'), /테스트 대사/);
+  // 다시 합치면 이전 final은 보관한다.
+  joinProject(dir, { captions: false });
+  assert.ok(existsSync(join(dir, 'final.mp4')));
+});

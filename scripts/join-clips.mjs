@@ -1,0 +1,112 @@
+// 컷 MP4를 콘티 순서대로 합본한다. 작품 폴더를 주면 컷입력.json 순서로 clips/NN.mp4를 합치고
+// 화면 중앙 대화 자막을 넣어 final.mp4를 만든다(자막 전 합본은 합본-자막전.mp4로 보관).
+// 사용법: node join-clips.mjs <작품 폴더> [--자막없음]
+//        node join-clips.mjs <결과.mp4> <01.mp4> [02.mp4 ...]
+import { spawnSync } from 'node:child_process';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { editFinal } from './edit-final.mjs';
+import { clipFile, FILES, isMain, readJson } from './lib.mjs';
+import { dialogue } from './check.mjs';
+
+export function probe(path) {
+  const run = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], { encoding: 'utf8', windowsHide: true });
+  if (run.error) throw run.error;
+  const recover = `${basename(path)}의 영상을 읽을 수 없습니다. 이 파일만 다시 받으세요.`;
+  if (run.status !== 0) throw new Error(recover);
+  const info = JSON.parse(run.stdout);
+  const video = info.streams?.find(s => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  const audio = info.streams?.find(s => s.codec_type === 'audio');
+  if (!video?.width || !video.height) throw new Error(recover);
+  const duration = Number(video.duration) || Number(info.format?.duration);
+  if (!(duration > 0)) throw new Error(recover);
+  return { path, video, audio, duration };
+}
+
+// 첫 클립 크기에 맞춰 24fps·48kHz 스테레오로 다시 인코딩해 잇는다. 오디오가 없는 클립은 무음으로 채운다.
+export function joinClips(output, inputs) {
+  if (!output || extname(output).toLowerCase() !== '.mp4' || !inputs.length) throw new Error('사용법: node join-clips.mjs <결과.mp4> <01.mp4> [02.mp4 ...]');
+  if (existsSync(output)) throw new Error(`이미 결과 파일이 있습니다: ${output}`);
+  const clips = inputs.map(probe);
+  const first = clips[0].video;
+  const rotation = first.side_data_list?.find(d => Number.isFinite(d.rotation))?.rotation ?? 0;
+  const [w0, h0] = Math.abs(rotation) % 180 === 90 ? [first.height, first.width] : [first.width, first.height];
+  const width = Math.ceil(w0 / 2) * 2, height = Math.ceil(h0 / 2) * 2;
+  const filters = [], streams = [];
+  clips.forEach(({ video, audio, duration }, i) => {
+    filters.push(`[${i}:${video.index}]setpts=PTS-STARTPTS,fps=24,scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2,`
+      + `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v${i}]`);
+    filters.push(`${audio ? `[${i}:${audio.index}]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad` : 'anullsrc=r=48000:cl=stereo'},atrim=duration=${duration}[a${i}]`);
+    streams.push(`[v${i}][a${i}]`);
+  });
+  filters.push(`${streams.join('')}concat=n=${clips.length}:v=1:a=1[v][a]`);
+  mkdirSync(dirname(output), { recursive: true });
+  const tmpDir = mkdtempSync(join(dirname(output), '.join-'));
+  try {
+    const tmp = join(tmpDir, 'joined.mp4');
+    const run = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...clips.flatMap(c => ['-i', c.path]),
+      '-filter_complex', filters.join(';'), '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart', tmp],
+    { encoding: 'utf8', windowsHide: true });
+    if (run.error) throw run.error;
+    if (run.status !== 0) throw new Error(`합본을 저장할 수 없습니다: ${run.stderr.trim().split(/\r?\n/).at(-1)}`);
+    probe(tmp);
+    linkSync(tmp, output);
+  } finally { rmSync(tmpDir, { recursive: true, force: true }); }
+  return clips.map(c => c.duration);
+}
+
+const stamp = s => {
+  const ms = Math.max(0, Math.round(s * 1000));
+  const p = (n, l = 2) => String(n).padStart(l, '0');
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
+};
+
+// 컷 대사를 실제 클립 길이에 맞춘 SRT로 만든다. 발화 시각을 정확히 맞추려면 결과 확인 때 사용자가 조정한다.
+export function subtitles(cuts, durations) {
+  let at = 0, n = 0;
+  const out = [];
+  cuts.forEach((c, i) => {
+    const d = durations[i];
+    // 대사가 여러 줄이면 글자 수 비율로 클립 길이를 나눈다.
+    const lines = dialogue(c), start = at + Math.min(0.3, d * 0.1), span = d - Math.min(0.3, d * 0.1) - Math.min(0.2, d * 0.05);
+    const total = lines.reduce((t, l) => t + l.대사.length, 0);
+    let from = start;
+    for (const l of lines) {
+      const to = from + span * l.대사.length / total;
+      out.push(`${++n}\n${stamp(from)} --> ${stamp(to - (lines.length > 1 ? 0.05 : 0))}\n${l.대사}\n`);
+      from = to;
+    }
+    at += d;
+  });
+  return out.join('\n');
+}
+
+export function joinProject(dir, { captions = true } = {}) {
+  const cuts = readJson(join(dir, FILES.컷입력)).컷;
+  const inputs = cuts.map(c => join(dir, clipFile(c.번호)));
+  const lacking = cuts.filter((c, i) => !existsSync(inputs[i])).map(c => c.번호);
+  if (lacking.length) throw new Error(`컷 ${lacking.join(',')}의 MP4가 없습니다.`);
+  const final = join(dir, FILES.최종);
+  if (existsSync(final)) renameSync(final, join(dir, `final-이전-${Math.round(statSync(final).mtimeMs)}.mp4`));
+  const plain = join(dir, '합본-자막전.mp4');
+  rmSync(plain, { force: true });
+  const durations = joinClips(plain, inputs);
+  const srt = subtitles(cuts, durations);
+  if (captions && srt) {
+    writeFileSync(join(dir, '자막.srt'), srt);
+    editFinal(plain, final, { subtitles: join(dir, '자막.srt') });
+  } else linkSync(plain, final);
+  const total = durations.reduce((a, b) => a + b, 0);
+  return `final.mp4 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 중앙 자막' : ''}). 자막 전 합본: 합본-자막전.mp4`;
+}
+
+if (isMain(import.meta.url)) try {
+  const args = process.argv.slice(2);
+  const target = args[0] && resolve(args[0]);
+  if (target && existsSync(target) && statSync(target).isDirectory()) console.log(joinProject(target, { captions: !args.includes('--자막없음') }));
+  else { joinClips(target, args.slice(1).map(p => resolve(p))); console.log(`합본 저장: ${target}`); }
+} catch (error) {
+  console.error(error.code === 'ENOENT' && ['ffmpeg', 'ffprobe'].includes(error.path)
+    ? `${error.path}를 찾을 수 없습니다. 설치한 뒤 ${error.path} -version으로 확인하세요.` : error.message);
+  process.exitCode = 1;
+}
