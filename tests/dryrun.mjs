@@ -43,18 +43,13 @@ for (const id of ids) {
   console.log(node('reference-image.mjs', dir, 'panel', `images/기준/${id}.png`));
 }
 next('기준 사진 후');
-const first = [1, 2, 3, 5, 6, 7, 8];
-claim(dir, first.map(n => [`컷:${n}`, 4]));
-await run(dir, '작업', first.map(n => `컷:${n}=job-${n}`));
-next('독립 컷 한꺼번에 제출 후');
+// 긴 클립 4개(숏 2~4개씩)는 앞 컷이 필요 없어 모두 한꺼번에 제출한다.
+const all = [1, 2, 3, 4];
+claim(dir, all.map(n => [`컷:${n}`, 8]));
+await run(dir, '작업', all.map(n => `컷:${n}=job-${n}`));
+next('컷 한꺼번에 제출 후');
 makeClip(join(dir, 'c.mp4'), 1);
-for (const n of first) await complete(dir, `컷:${n}`, join(dir, 'c.mp4'));
-next('독립 컷 수신 후');
-console.log(node('reference-image.mjs', dir, 'lastframe', 'clips/03.mp4', '4'));
-console.log(node('reference-image.mjs', dir, 'lastframe', 'clips/08.mp4', '9'));
-next('이어받기 프레임 후');
-claim(dir, [4, 9].map(n => [`컷:${n}`, 4]));
-for (const n of [4, 9]) { await run(dir, '작업', [`컷:${n}`, 'job-' + n]); await complete(dir, `컷:${n}`, join(dir, 'c.mp4')); }
+for (const n of all) await complete(dir, `컷:${n}`, join(dir, 'c.mp4'));
 next('전체 수신 후');
 console.log(node('join-clips.mjs', dir));
 next('완료');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkBoard, checkCutInput, checkScript, exaggerated, NO_INSERT, PROMPT_LIMIT, promptBody } from '../scripts/check.mjs';
+import { checkBoard, checkCutInput, checkScript, cutLimit, exaggerated, NO_INSERT, PROMPT_LIMIT, promptBody } from '../scripts/check.mjs';
 import { fixture } from './helpers.mjs';
 
 const board = checkBoard(readFileSync(join(fixture, '콘티.md'), 'utf8'));
@@ -11,7 +11,9 @@ const base = () => JSON.parse(readFileSync(join(fixture, '컷입력.json'), 'utf
 test('샘플 대본·콘티·컷입력은 통과한다', () => {
   assert.deepEqual(checkScript(readFileSync(join(fixture, '대본.md'), 'utf8')).errors, []);
   assert.deepEqual(board.errors, []);
-  assert.equal(board.cuts.length, 9);
+  assert.equal(board.cuts.length, 4);
+  assert.deepEqual(board.cuts.map(c => c.숏.length), [3, 3, 2, 4]);
+  assert.deepEqual(board.cuts.map(c => c.초), [14, 15, 12, 24]);
   const r = checkCutInput(base(), board.cuts);
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.fixes, []);
@@ -25,23 +27,31 @@ test('대본·콘티 형식 오류를 알려 준다', () => {
   assert.ok(bad.errors.some(e => /화자/.test(e)));
 });
 
-test('기계적으로 고칠 수 있는 것은 고친다: 콘티 값, 대사 줄, 고정 문구, 순서, 첫 컷 이어받기', () => {
+test('기계적으로 고칠 수 있는 것은 고친다: 콘티 값, 대사 줄, 숏 시각, 고정 문구, 순서, 첫 컷 이어받기', () => {
   const data = base();
   data.컷.reverse();
-  const c4 = data.컷.find(c => c.번호 === 4);
-  c4.초 = 9; c4.프롬프트 = '미디엄. 서아가 돌아선다.'; delete c4.대사;
+  const c2 = data.컷.find(c => c.번호 === 2);
+  c2.초 = 9; delete c2.대사; delete c2.대사시각;
+  c2.프롬프트 = '미디엄 투샷.\n숏 1 (0~3초): 서아가 일어선다.\n숏 2 (3~6초): 팀장이 부탁한다.\n숏 3(6-9초): 서아가 나간다.';
   data.컷.find(c => c.번호 === 1).이어받기 = true;
-  data.컷.find(c => c.번호 === 2).참조 = [' 한서아', '한서아', '사무실'];
+  data.컷.find(c => c.번호 === 3).참조 = [' 사장', '사장', '회의실'];
   const r = checkCutInput(data, board.cuts);
   assert.deepEqual(r.errors, []);
   assert.equal(r.data.컷[0].번호, 1);
   assert.equal(r.data.컷[0].이어받기, false);
-  assert.deepEqual(r.data.컷[1].참조, ['한서아', '사무실']);
-  const fixed = r.data.컷[3];
-  assert.equal(fixed.초, 5);
+  assert.deepEqual(r.data.컷[2].참조, ['사장', '회의실']);
+  const fixed = r.data.컷[1];
+  assert.equal(fixed.초, 15);
+  assert.match(fixed.프롬프트, /숏 1 \(0~5초\): 서아가 일어선다\.\n숏 2 \(5~10초\): 팀장이 부탁한다\.\n숏 3 \(10~15초\): 서아가 나간다/);
   assert.ok(fixed.프롬프트.includes('한서아: “퇴근은 제 권리예요.”'));
-  assert.ok(r.data.컷[1].프롬프트.includes('박팀장: “서아 씨, 또 연휴에 붙여서 연차네요. 혹시 이유가 있어요?”\n한서아: “이유가 어딨어요? 당연한 권리죠.”'));
+  assert.deepEqual(fixed.대사시각, [[0, 5], [5, 10], [10, 15]]);
   assert.ok(fixed.프롬프트.endsWith(NO_INSERT));
+});
+
+test('숏이 여럿인 컷은 숏마다 시간 구간 머리말이 있어야 한다', () => {
+  const data = base();
+  data.컷[3].프롬프트 = data.컷[3].프롬프트.replace(/숏 4 \(21~24초\):/, '마지막에');
+  assert.match(checkCutInput(data, board.cuts).errors.join(), /컷 4: `숏 4 \(21~24초\):` 줄이 없습니다/);
 });
 
 test('컷 길이는 영상 모델 범위 4~30초로 맞춘다', () => {
@@ -53,13 +63,13 @@ test('컷 길이는 영상 모델 범위 4~30초로 맞춘다', () => {
   assert.ok(r.fixes.some(f => /3초를 4초로/.test(f)));
 });
 
-test('프롬프트 길이는 대사·고정 문구를 빼고 400자까지', () => {
+test('프롬프트 길이는 대사·고정 문구를 빼고 900자까지', () => {
   const data = base();
-  const c = data.컷[5];
-  const long = '서아가 천천히 팀장 책상으로 걸어와 기댄다. '.repeat(20);
+  const c = data.컷[2];
+  const long = '숏 1 (0~3초): 사장이 천천히 회의실 앞으로 걸어와 선다. 숏 2 (3~12초): 사장이 발표한다. ' + '사장이 천천히 회의실 앞으로 걸어와 직원들을 둘러본다. '.repeat(30);
   c.프롬프트 = long + `\n${c.화자}: “${c.대사}”\n${NO_INSERT}`;
   const r = checkCutInput(data, board.cuts);
-  assert.match(r.errors[0], /컷 6: 프롬프트 본문이 \d+자/);
+  assert.match(r.errors[0], /컷 3: 프롬프트 본문이 \d+자/);
   assert.ok([...promptBody(c.프롬프트, c.대사)].length > PROMPT_LIMIT);
   // 기본 샘플 컷은 모두 상한 안이다(경고가 기본으로 뜨지 않는다).
   for (const cut of base().컷) assert.ok([...promptBody(cut.프롬프트, cut.대사)].length <= PROMPT_LIMIT);
@@ -70,7 +80,7 @@ test('외형 특징 과장과 잘못된 참조를 막는다', () => {
   assert.ok(exaggerated('A large mole is clearly visible on her cheek.'));
   assert.equal(exaggerated('점점 큰 소리로 외친다. 짙은 안개 속 지점에 선다.'), null);
   const data = base();
-  data.컷[0].프롬프트 = '와이드. 얼굴의 점이 눈에 띄게 선명한 여직원이 가방을 닦는다.\n' + NO_INSERT;
+  data.컷[0].프롬프트 = data.컷[0].프롬프트.replace('긴 생머리 여직원만', '얼굴의 점이 눈에 띄게 선명한 여직원만');
   data.컷[1].참조 = ['없는사진'];
   data.사진.push({ id: '한서아', 종류: '인물', 프롬프트: '중복' });
   const r = checkCutInput(data, board.cuts);
@@ -82,7 +92,7 @@ test('외형 특징 과장과 잘못된 참조를 막는다', () => {
 test('콘티와 컷 수가 다르면 오류', () => {
   const data = base();
   data.컷.pop();
-  assert.ok(checkCutInput(data, board.cuts).errors.some(e => /콘티는 9컷/.test(e)));
+  assert.ok(checkCutInput(data, board.cuts).errors.some(e => /콘티는 4컷/.test(e)));
 });
 
 test('사진 프롬프트의 외형 과장도 막는다', () => {
@@ -91,7 +101,7 @@ test('사진 프롬프트의 외형 과장도 막는다', () => {
   assert.ok(checkCutInput(data, board.cuts).errors.some(e => /사진 한서아: 외형 특징은 원문 크기/.test(e)));
   data.사진[0].프롬프트 = '20대 여성 정면 상반신, 왼쪽 뺨에 큰 점 하나, 글자 없음';
   assert.deepEqual(checkCutInput(data, board.cuts).errors, []);
-  data.컷[0].프롬프트 = '와이드. 뺨에 큰 점이 있는 여직원이 가방을 닦는다.';
+  data.컷[0].프롬프트 = data.컷[0].프롬프트.replace('긴 생머리 여직원만', '뺨에 큰 점이 있는 여직원만');
   assert.ok(checkCutInput(data, board.cuts).errors.some(e => /컷 1: 외형 특징/.test(e)));
 });
 
@@ -104,24 +114,39 @@ test('총 길이가 목표의 1.5배를 넘으면 줄이라고 한다', () => {
 test('요약은 장면별 컷 범위·배역·사진 예시를 보여 준다', async () => {
   const { summarize } = await import('../scripts/check.mjs');
   const out = summarize(fixture);
-  assert.match(out, /컷 9개 · 총 64초 · 기준 사진 6장/);
-  assert.match(out, /\| 3–4 \| 13 \| 3 \|/);
+  assert.match(out, /컷 4개\(숏 12개\) · 총 65초 · 기준 사진 6장/);
+  assert.match(out, /장면 2 · 사무실 · 밤 \| 2 \| 3 \| 15 \| 3 \|/);
   assert.match(out, /배역: 한서아, 박팀장, 사장/);
   assert.match(out, /사진 프롬프트 예시\(한서아\)/);
   assert.ok(out.length < 1500);
 });
 
-test('대사 묶음 컷: 화자 수·줄 수·길이와 컷 수 상한', () => {
-  const row = (n, 초, 화자, 대사) => `| ${n} | 1 | ${초} | 투샷 | 말한다 | ${화자} | ${대사} | 아니오 |`;
-  const doc = rows => '## 인물\n## 장소\n## 컷\n| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|\n' + rows.join('\n');
-  assert.deepEqual(checkBoard(doc([row(1, 8, '팀장 / 서아', '오늘 남아요. / 싫어요, 갈게요.')]), 0, 60).errors, []);
-  const e = checkBoard(doc([row(1, 3, '팀장 / 서아 / 사장', '가 / 나'), row(2, 4, '팀장', '가 / 나 / 다 / 라'), row(3, 3, '서아', '아주 긴 대사를 짧은 컷에 다 넣으려고 합니다')]), 0, 60).errors.join('\n');
-  assert.match(e, /컷 1: 대사 2줄에 화자 3명/);
-  assert.match(e, /컷 2: 한 컷 대사는 3줄까지/);
-  assert.match(e, /컷 3: 대사 18자에 3초는 짧습니다/);
-  const many = Array.from({ length: 11 }, (_, i) => row(i + 1, 4, '-', '-'));
-  assert.match(checkBoard(doc(many), 0, 60).errors.join('\n'), /컷이 11개입니다. 60초면 10개 이하/);
-  assert.equal(checkBoard(doc(many), 11, 60).errors.filter(x => /컷이 11개/.test(x)).length, 0);
+test('긴 클립: 숏 수·장면·길이·대사 속도와 컷 수 상한(15초에 하나 안팎)', () => {
+  const head = '## 인물\n## 장소\n## 컷\n| 컷 | 숏 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|---|\n';
+  const row = (c, n, 장면, 초, 화자 = '-', 대사 = '-') => `| ${c} | ${n} | ${장면} | ${초} | 투샷 | 말한다 | ${화자} | ${대사} | 아니오 |`;
+  const doc = rows => head + rows.join('\n');
+  assert.deepEqual(checkBoard(doc([row(1, 1, 1, 4), row(1, 2, 1, 8, '팀장 / 서아', '오늘 남아요. / 싫어요, 갈게요.')]), 0, 60).errors, []);
+  const e = checkBoard(doc([row(1, 1, 1, 3, '팀장 / 서아 / 사장', '가 / 나'), row(1, 2, 1, 4, '팀장', '가 / 나 / 다 / 라'), row(1, 3, 1, 3, '서아', '아주 긴 대사를 짧은 숏에 다 넣으려고 합니다'),
+    row(1, 4, 1, 4), row(1, 5, 1, 4), row(2, 1, 1, 20), row(2, 2, 2, 12)]), 0, 60).errors.join('\n');
+  assert.match(e, /컷 1 숏 1: 대사 2줄에 화자 3명/);
+  assert.match(e, /컷 1 숏 2: 한 숏 대사는 3줄까지/);
+  assert.match(e, /컷 1 숏 3: 대사 18자에 3초는 짧습니다/);
+  assert.match(e, /컷 1: 숏이 5개입니다/);
+  assert.match(e, /컷 2: 장면 1·2이 섞였습니다/);
+  assert.match(e, /컷 2: 숏 합계 32초가 30초를 넘습니다/);
+  assert.equal(cutLimit(60), 6);
+  const many = Array.from({ length: 7 }, (_, i) => row(i + 1, 1, i + 1, 8));
+  assert.match(checkBoard(doc(many), 0, 60).errors.join('\n'), /컷이 7개입니다. 60초면 4개 안팎\(6개 이하\)/);
+  assert.equal(checkBoard(doc(many), 7, 60).errors.filter(x => /컷이 7개/.test(x)).length, 0);
+  // 숏 칸이 없는 표(얼굴만 교체)는 한 줄이 한 컷이다.
+  const plain = '## 인물\n## 장소\n## 컷\n| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|\n| 1 | 1 | 5 | 와이드 | 걷는다 | - | - | 아니오 |\n| 2 | 1 | 5 | 미디엄 | 앉는다 | - | - | 아니오 |';
+  assert.deepEqual(checkBoard(plain).cuts.map(c => c.숏.length), [1, 1]);
+});
+
+test('숏이 여럿인 컷의 자막은 숏 구간에 맞춰 나온다', async () => {
+  const { subtitles } = await import('../scripts/join-clips.mjs');
+  const srt = subtitles([{ 화자: '-', 대사: '' }, { 초: 10, 화자: '팀장 / 서아', 대사: '오늘 남아요. / 싫어요.', 대사시각: [[4, 7], [7, 10]] }], [2, 10]);
+  assert.match(srt, /^1\n00:00:06,200 --> 00:00:08,950\n오늘 남아요\.\n\n2\n00:00:09,200 --> 00:00:11,950\n싫어요\.\n$/);
 });
 
 test('대사 묶음 컷의 자막은 줄마다 나뉜다', async () => {
@@ -131,7 +156,7 @@ test('대사 묶음 컷의 자막은 줄마다 나뉜다', async () => {
 });
 
 test('동작이 많은 컷과 목표보다 1.25배 긴 콘티는 되돌린다', () => {
-  const doc = (초, 동작) => `## 인물\n## 장소\n## 컷\n| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|\n| 1 | 1 | ${초} | 와이드 | ${동작} | - | - | 아니오 |`;
+  const doc = (초, 동작) => `## 인물\n## 장소\n## 컷\n| 컷 | 숏 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|---|\n| 1 | 1 | 1 | ${초} | 와이드 | ${동작} | - | - | 아니오 |`;
   assert.deepEqual(checkBoard(doc(5, '밤 사무실, 서아가 일어서고, 팀장이 다가선다'), 0, 60).errors, []);
   assert.match(checkBoard(doc(5, '밤 사무실, 팀원들이 정리하고, 서아가 일어서고, 팀장이 다가서고, 서아가 나간다'), 0, 60).errors.join(), /동작이 5가지/);
   assert.match(checkBoard(doc(20, '걷는다'), 0, 15).errors.join(), /목표 15초보다 깁니다\(18초까지\)/);

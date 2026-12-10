@@ -27,10 +27,12 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.match(step('대본 검사').할일, /검사결과\.txt/);
   cpSync(join(fixture, '대본.md'), join(dir, '대본.md'));
   assert.match(step('콘티 작성').할일, /drama-director/);
-  cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
+  // 긴 클립 4개. 마지막 컷만 앞 컷 마지막 프레임에서 이어받게 바꿔 본다.
+  writeFileSync(join(dir, '콘티.md'), readFileSync(join(fixture, '콘티.md'), 'utf8').replace(/(\| 4 \| 1 \| 4 \| 8 \|.*)아니오 \|/, '$1예 |'));
   assert.match(step('컷입력 작성').할일, /drama-builder/);
   cpSync(join(fixture, '컷입력.json'), join(dir, '컷입력.json'));
   assert.equal(step('견적').사용자, '비용 견적 보여 줘');
+  assert.match(decide(dir).할일, /컷 4개\(65초\)/);
   approve(dir, 30);
   assert.match(step('기준 사진').할일, /drama-image.*한서아,박팀장,사장,사무실,회의실,명품가방/);
   mkdirSync(join(dir, 'images/영상참조'), { recursive: true });
@@ -43,26 +45,25 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.match(step('기준 사진').할일, /명품가방/);
   writeFileSync(join(dir, 'images/영상참조/명품가방.png'), 'x');
 
-  // 승인 한 번으로 독립 컷을 모두 한꺼번에 제출한다. 이어받기 컷(4, 9)은 앞 컷 결과를 기다린다.
-  assert.match(step('컷 생성').할일, /제출할 컷 1,2,3,5,6,7,8\. 한꺼번에/);
-  assert.throws(() => claim(dir, [1, 2, 3, 5, 6, 7, 8].map(n => [`컷:${n}`, 10])), /남은 생성 한도 20/);
-  assert.match(step('컷 생성').할일, /제출할 컷 1,2/);
-  claim(dir, [1, 2, 3, 5, 6, 7, 8].map(n => [`컷:${n}`, 2]));
-  await run(dir, '작업', [1, 2, 3, 5, 6, 7, 8].map(n => `컷:${n}=job-${n}`));
-  assert.match(step('컷 수신').할일, /jobs_wait로 컷 1,2,3,5,6,7,8/);
+  // 승인 한 번으로 독립 컷을 모두 한꺼번에 제출한다. 이어받기 컷(4)은 앞 컷 결과를 기다린다.
+  assert.match(step('컷 생성').할일, /제출할 컷 1,2,3\. 한꺼번에/);
+  assert.throws(() => claim(dir, [1, 2, 3].map(n => [`컷:${n}`, 10])), /남은 생성 한도 20/);
+  assert.match(step('컷 생성').할일, /제출할 컷 1,2,3/);
+  claim(dir, [[`컷:1`, 7], [`컷:2`, 7], [`컷:3`, 6]]);
+  await run(dir, '작업', [1, 2, 3].map(n => `컷:${n}=job-${n}`));
+  assert.match(step('컷 수신').할일, /jobs_wait로 컷 1,2,3/);
   writeFileSync(join(dir, 'clip.mp4'), 'x');
+  for (const n of [1, 2]) await complete(dir, `컷:${n}`, join(dir, 'clip.mp4'));
+  assert.match(step('컷 수신').할일, /jobs_wait로 컷 3/);
   await complete(dir, '컷:3', join(dir, 'clip.mp4'));
   assert.match(step('이어받기 프레임').할일, /lastframe clips\/03\.mp4 04/);
   mkdirSync(join(dir, 'images/이어받기'), { recursive: true });
   writeFileSync(join(dir, 'images/이어받기/04.png'), 'x');
-  assert.match(step('컷 생성').할일, /제출할 컷 4\./);
-  claim(dir, '컷:4', 6); await run(dir, '작업', ['컷:4', 'job-4']);
-  for (const n of [1, 2, 4, 5, 6, 7, 8]) await complete(dir, `컷:${n}`, join(dir, 'clip.mp4'));
-  writeFileSync(join(dir, 'images/이어받기/09.png'), 'x');
   step('생성 한도 추가');
-  approve(dir, 5);
-  claim(dir, '컷:9', 2); await run(dir, '작업', ['컷:9', 'job-9']);
-  await complete(dir, '컷:9', join(dir, 'clip.mp4'));
+  approve(dir, 10);
+  assert.match(step('컷 생성').할일, /제출할 컷 4\./);
+  claim(dir, '컷:4', 10); await run(dir, '작업', ['컷:4', 'job-4']);
+  await complete(dir, '컷:4', join(dir, 'clip.mp4'));
   const join_ = step('합본');
   assert.equal(join_.사용자, undefined);
   assert.doesNotMatch(join_.할일, /자막없음/);

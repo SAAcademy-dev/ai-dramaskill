@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { FILES, isMain, readJson, readText, saveJson } from './lib.mjs';
 
 export const NO_INSERT = '화면 안에 글자·자막·로고·삽입 이미지 없음.';
-export const PROMPT_LIMIT = 400;
+// 긴 클립 하나에 숏 2~4개를 적으므로 본문(대사·고정 문구 제외) 상한도 그만큼 넉넉하다.
+export const PROMPT_LIMIT = 900;
 export const KEEP_ORIGINAL = '몸동작·표정·입 모양·대사·소리·구도·카메라·편집 타이밍은 원본 영상대로 유지.';
 export const styleLine = style => style && style !== '실사풍' ? `${style} 화면.` : '';
 export const KINDS = ['인물', '장소', '소품'];
@@ -30,7 +31,16 @@ export function dialogue(c) {
 // 영상 모델(Seedance 2.5 Flash) 길이 범위. 벗어난 컷은 컷입력에서 이 범위로 맞춘다.
 export const MIN_SEC = 4, MAX_SEC = 30;
 export const clampSec = n => Math.min(MAX_SEC, Math.max(MIN_SEC, n));
-export const cutLimit = target => Math.max(3, Math.round(target / 6));
+// 클립(컷) 수: 15초에 하나 안팎(1분이면 4개), 많아야 10초에 하나(1분이면 6개).
+export const CLIP_SEC = 15;
+export const cutGoal = target => Math.max(1, Math.round(target / CLIP_SEC));
+export const cutLimit = target => Math.max(2, Math.ceil(target / 10));
+export const MAX_SHOTS = 4;
+// 대사가 말끝까지 들어가는 최소 길이: 5자당 1초 + 줄마다 1초.
+export const speechSec = lines => {
+  const talk = lines.reduce((s, l) => s + [...l.대사.replace(/\s/g, '')].length, 0);
+  return talk ? Math.ceil(talk / 5) + lines.length : 0;
+};
 
 const chars = s => [...s].length;
 // 연출 본문 길이: 대사 줄과 고정 문구는 세지 않는다.
@@ -75,16 +85,40 @@ export function checkScript(text) {
 
 // ---------- 콘티.md ----------
 const yes = v => /^(예|네|o|y|yes|true|이어받기)$/i.test(String(v).trim());
+// 콘티 표 한 줄 = 숏 하나. `숏` 칸이 있으면 같은 컷 번호의 줄을 묶어 클립(컷) 하나로 만든다.
+// `숏` 칸이 없으면(얼굴만 교체 등) 한 줄이 숏 하나짜리 컷이다.
 export function parseBoard(text) {
   const rows = text.split('\n').filter(s => /^\s*\|/.test(s)).map(s => s.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()));
   const head = rows.findIndex(r => r[0] === '컷');
   if (head < 0) return null;
   const cols = rows[head];
   const at = name => cols.indexOf(name);
-  return rows.slice(head + 1).filter(r => !/^:?-+:?$/.test(r[0])).map(r => ({
-    번호: Number(r[at('컷')]), 장면: r[at('장면')] ?? '', 초: Number(r[at('초')]), 구도: r[at('구도')] ?? '', 동작: r[at('동작')] ?? '',
+  const shots = rows.slice(head + 1).filter(r => !/^:?-+:?$/.test(r[0])).map(r => ({
+    컷: Number(r[at('컷')]), 숏: at('숏') >= 0 ? Number(r[at('숏')]) : 1, 장면: r[at('장면')] ?? '', 초: Number(r[at('초')]), 구도: r[at('구도')] ?? '', 동작: r[at('동작')] ?? '',
     화자: clean(r[at('화자')]), 원본컷: at('원본컷') >= 0 ? Number(r[at('원본컷')]) : undefined, 대사: clean(r[at('대사')]), 이어받기: at('이어받기') >= 0 && yes(r[at('이어받기')]),
   }));
+  const cuts = [];
+  for (const shot of shots) {
+    const last = cuts.at(-1);
+    if (at('숏') >= 0 && last && last.번호 === shot.컷) last.숏.push(shot);
+    else cuts.push({ 번호: shot.컷, 숏: [shot] });
+  }
+  return cuts.map(c => {
+    const first = c.숏[0];
+    let t = 0;
+    for (const s of c.숏) { s.시작 = t; t += Number.isFinite(s.초) ? s.초 : 0; s.끝 = t; }
+    const lines = c.숏.flatMap(s => dialogue(s));
+    return { 번호: c.번호, 장면: first.장면, 초: c.숏.length > 1 ? t : first.초, 구도: c.숏.map(s => s.구도).join(' → '), 동작: c.숏.map(s => s.동작).join(' / '),
+      화자: lines.length > 1 ? lines.map(l => l.화자).join(' / ') : lines[0]?.화자 ?? '', 대사: lines.map(l => l.대사).join(' / '), 이어받기: first.이어받기, 원본컷: first.원본컷, 숏: c.숏 };
+  });
+}
+// 대사 줄마다 클립 안의 [시작, 끝] 초: 그 줄이 속한 숏 구간을 글자 수 비율로 나눈다. 합본 자막이 쓴다.
+export function lineTimes(cut) {
+  return cut.숏.flatMap(s => {
+    const lines = dialogue(s), total = lines.reduce((t, l) => t + [...l.대사].length, 0);
+    let from = s.시작;
+    return lines.map(l => { const to = from + (s.끝 - s.시작) * [...l.대사].length / total; const r = [from, to]; from = to; return r; });
+  });
 }
 const clean = v => (v ?? '').replace(/^[-–—]$/, '').replace(/^["“](.*)["”]$/, '$1').trim();
 
@@ -92,27 +126,41 @@ export function checkBoard(text, refCuts = 0, target = 0) {
   const errors = [];
   for (const section of ['인물', '장소', '컷']) if (!new RegExp(`^## ${section}`, 'm').test(text)) errors.push(`\`## ${section}\` 절이 필요합니다.`);
   const cuts = parseBoard(text);
-  if (!cuts?.length) return { errors: [...errors, '`| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |` 표에 컷이 한 줄 이상 필요합니다.'], cuts: [] };
+  if (!cuts?.length) return { errors: [...errors, '`| 컷 | 숏 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |` 표에 숏이 한 줄 이상 필요합니다.'], cuts: [] };
+  const seen = new Set();
   cuts.forEach((c, i) => {
-    if (c.번호 !== i + 1) errors.push(`${i + 1}번째 줄의 컷 번호가 ${c.번호}입니다. 1부터 차례로 적으세요.`);
-    if (!Number.isInteger(c.초) || c.초 < 1) errors.push(`컷 ${c.번호}: 초는 ${MIN_SEC}~${MAX_SEC} 정수로 적으세요(영상 모델 범위).`);
-    if (!c.동작) errors.push(`컷 ${c.번호}: 동작이 비었습니다.`);
-    if (c.대사 && !c.화자) errors.push(`컷 ${c.번호}: 대사의 화자가 없습니다.`);
-    const lines = dialogue(c), who = c.화자.split(SEP);
-    if (who.length > 1 && who.length !== lines.length) errors.push(`컷 ${c.번호}: 대사 ${lines.length}줄에 화자 ${who.length}명입니다. 화자를 줄마다 " / "로 적거나 한 명만 적으세요.`);
-    const acts = c.동작.split(/[,，.;]|\s(?:그리고|하고|하자|하며|한 뒤)\s/).filter(s => s.trim()).length;
-    if (acts > 3) errors.push(`컷 ${c.번호}: 동작이 ${acts}가지입니다. 한 컷은 배경 한 마디+행동 두 가지까지, 나머지는 다음 컷으로 나누세요.`);
-    if (lines.length > 3) errors.push(`컷 ${c.번호}: 한 컷 대사는 3줄까지입니다.`);
-    if (new Set(who).size > 2) errors.push(`컷 ${c.번호}: 한 컷에서 말하는 사람은 2명까지입니다.`);
-    const talk = lines.reduce((s, l) => s + [...l.대사.replace(/\s/g, '')].length, 0);
-    if (talk && c.초 < Math.ceil(talk / 5) + lines.length) errors.push(`컷 ${c.번호}: 대사 ${talk}자에 ${c.초}초는 짧습니다(${Math.ceil(talk / 5) + lines.length}초 이상).`);
+    if (c.번호 !== i + 1) errors.push(seen.has(c.번호) ? `컷 ${c.번호}의 숏 줄이 떨어져 있습니다. 한 컷의 숏은 이어서 적으세요.` : `${i + 1}번째 컷 번호가 ${c.번호}입니다. 1부터 차례로 적으세요.`);
+    seen.add(c.번호);
+    if (c.숏.length > MAX_SHOTS) errors.push(`컷 ${c.번호}: 숏이 ${c.숏.length}개입니다. 한 컷은 숏 ${MAX_SHOTS}개까지, 나머지는 다음 컷으로 나누세요.`);
+    if (new Set(c.숏.map(s => s.장면)).size > 1) errors.push(`컷 ${c.번호}: 장면 ${[...new Set(c.숏.map(s => s.장면))].join('·')}이 섞였습니다. 한 컷은 한 장면(장소 하나)만 담습니다.`);
+    if (c.숏.slice(1).some(s => s.이어받기)) errors.push(`컷 ${c.번호}: 이어받기는 컷 첫 숏 줄에만 적습니다.`);
+    c.숏.forEach((s, k) => {
+      const where = c.숏.length > 1 ? `컷 ${c.번호} 숏 ${k + 1}` : `컷 ${c.번호}`;
+      if (s.숏 !== k + 1) errors.push(`${where}: 숏 번호가 ${s.숏}입니다. 컷마다 1부터 차례로 적으세요.`);
+      if (!Number.isInteger(s.초) || s.초 < 1) errors.push(`${where}: 초는 정수로 적으세요(컷 합계 ${MIN_SEC}~${MAX_SEC}초, 영상 모델 범위).`);
+      if (!s.동작) errors.push(`${where}: 동작이 비었습니다.`);
+      if (s.대사 && !s.화자) errors.push(`${where}: 대사의 화자가 없습니다.`);
+      const lines = dialogue(s), who = s.화자.split(SEP);
+      if (who.length > 1 && who.length !== lines.length) errors.push(`${where}: 대사 ${lines.length}줄에 화자 ${who.length}명입니다. 화자를 줄마다 " / "로 적거나 한 명만 적으세요.`);
+      const acts = s.동작.split(/[,，.;]|\s(?:그리고|하고|하자|하며|한 뒤)\s/).filter(x => x.trim()).length;
+      if (acts > 3) errors.push(`${where}: 동작이 ${acts}가지입니다. 한 숏은 배경 한 마디+행동 두 가지까지, 나머지는 다음 숏으로 나누세요.`);
+      if (lines.length > 3) errors.push(`${where}: 한 숏 대사는 3줄까지입니다.`);
+      if (new Set(who).size > 2) errors.push(`${where}: 한 숏에서 말하는 사람은 2명까지입니다.`);
+      const need = speechSec(lines);
+      if (need && s.초 < need) errors.push(`${where}: 대사 ${lines.reduce((t, l) => t + [...l.대사.replace(/\s/g, '')].length, 0)}자에 ${s.초}초는 짧습니다(${need}초 이상).`);
+    });
+    if (c.숏.length > 1 && c.초 > MAX_SEC) errors.push(`컷 ${c.번호}: 숏 합계 ${c.초}초가 ${MAX_SEC}초를 넘습니다. 두 컷으로 나누세요.`);
     if (refCuts && !(Number.isInteger(c.원본컷) && c.원본컷 >= 1 && c.원본컷 <= refCuts)) errors.push(`컷 ${c.번호}: 원본컷 칸에 참고 영상 컷 번호(1~${refCuts})를 적으세요.`);
   });
   const total = cuts.reduce((s, c) => s + (c.초 || 0), 0);
-  if (target && total > target * 1.25) errors.push(`총 ${total}초가 목표 ${target}초보다 깁니다(${Math.floor(target * 1.25)}초까지). 같은 감정의 반응·이동 컷을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
-  if (target && !refCuts && cuts.length > cutLimit(target)) errors.push(`컷이 ${cuts.length}개입니다. ${target}초면 ${cutLimit(target)}개 이하로, 같은 사람의 이어지는 대사나 짧게 주고받는 대사를 한 컷에 " / "로 묶으세요.`);
-  return { errors, cuts, summary: `컷 ${cuts.length}개, 합계 ${total}초` };
+  if (target && total > target * 1.25) errors.push(`총 ${total}초가 목표 ${target}초보다 깁니다(${Math.floor(target * 1.25)}초까지). 같은 감정의 반응·이동 숏을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
+  if (target && !refCuts && cuts.length > cutLimit(target)) errors.push(`컷이 ${cuts.length}개입니다. ${target}초면 ${cutGoal(target)}개 안팎(${cutLimit(target)}개 이하)으로, 같은 장면의 숏을 한 컷(10~20초)에 묶으세요.`);
+  const shots = cuts.reduce((s, c) => s + c.숏.length, 0);
+  return { errors, cuts, summary: `컷 ${cuts.length}개(숏 ${shots}개), 합계 ${total}초` };
 }
+
+// 숏이 여럿인 컷의 프롬프트에 들어갈 머리말: `숏 1 (0~4초):`
+export const shotHead = s => `숏 ${s.숏} (${s.시작}~${s.끝}초):`;
 
 // ---------- 컷입력.json ----------
 export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false } = {}) {
@@ -148,6 +196,10 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
       if (want !== undefined && c[key] !== want) { c[key] = want; fixes.push(`${where}: ${key}를 콘티 값으로 맞춤`); }
     }
     if (Number.isInteger(c.초) && clampSec(c.초) !== c.초) { fixes.push(`${where}: ${c.초}초를 ${clampSec(c.초)}초로 맞춤(${MIN_SEC}~${MAX_SEC}초)`); c.초 = clampSec(c.초); }
+    if (board?.숏?.length > 1) {
+      const times = lineTimes(board).map(([a, b]) => [+a.toFixed(2), +b.toFixed(2)]);
+      if (JSON.stringify(c.대사시각) !== JSON.stringify(times)) { c.대사시각 = times; fixes.push(`${where}: 대사시각을 콘티 숏 구간으로 맞춤`); }
+    } else if (board && c.대사시각) { delete c.대사시각; fixes.push(`${where}: 대사시각 제거(숏 하나)`); }
     if (c.번호 === 1 && c.이어받기) { c.이어받기 = false; fixes.push('컷 1: 첫 컷은 이어받기 없음'); }
     if (!Array.isArray(c.참조)) { c.참조 = []; fixes.push(`${where}: 참조를 빈 목록으로`); }
     const refs = [...new Set(c.참조.map(r => String(r).trim()))];
@@ -157,6 +209,13 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
     if (refs.length > 4) errors.push(`${where}: 참조 사진은 4장 이하로 고르세요.`);
     if (typeof c.프롬프트 !== 'string' || !c.프롬프트.trim()) return errors.push(`${where}: 프롬프트가 비었습니다.`);
     let prompt = c.프롬프트.trim();
+    // 숏 머리말 `숏 N (a~b초):`의 시각은 콘티 숏 길이로 맞추고, 빠진 숏은 되돌린다.
+    if (board?.숏?.length > 1) for (const s of board.숏) {
+      const head = new RegExp(`숏\\s*${s.숏}\\s*[(（]\\s*[\\d.]+\\s*[~～-]\\s*[\\d.]+\\s*초\\s*[)）]\\s*[:：]?`);
+      if (!head.test(prompt)) { errors.push(`${where}: \`${shotHead(s)}\` 줄이 없습니다. 콘티 숏마다 시간 구간과 누가 무엇을 하고 말하는지 차례로 적으세요.`); continue; }
+      const fixed = prompt.replace(head, shotHead(s));
+      if (fixed !== prompt) { if (!prompt.includes(shotHead(s))) fixes.push(`${where}: 숏 ${s.숏} 시간 구간을 콘티 값으로 맞춤`); prompt = fixed; }
+    }
     const lines = dialogue(c);
     for (const l of lines) if (!prompt.includes(l.대사)) { prompt += `\n${l.화자}: “${l.대사}”`; fixes.push(`${where}: 대사 줄 추가`); }
     if (style && !prompt.includes(화풍)) { prompt += '\n' + style; fixes.push(`${where}: 화풍 문구 추가`); }
@@ -165,7 +224,7 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
     if (prompt !== c.프롬프트) c.프롬프트 = prompt;
     const body = lines.reduce((s, l) => promptBody(s, l.대사), promptBody(prompt, '', [style, KEEP_ORIGINAL]));
     const length = chars(body);
-    if (length > PROMPT_LIMIT) errors.push(`${where}: 프롬프트 본문이 ${length}자입니다(대사·고정 문구 제외 ${PROMPT_LIMIT}자 이내). 행동 하나·카메라·첫 화면만 남기세요.`);
+    if (length > PROMPT_LIMIT) errors.push(`${where}: 프롬프트 본문이 ${length}자입니다(대사·고정 문구 제외 ${PROMPT_LIMIT}자 이내). 숏마다 구도·행동·말하는 사람만 남기세요.`);
     const bad = exaggerated(body);
     if (bad) errors.push(`${where}: 외형 특징은 기준 사진에 맡기고 글로 강조하지 마세요: “${bad}”`);
   });
@@ -208,15 +267,16 @@ export function summarize(dir) {
     .split('\n').filter(l => /^- /.test(l)).map(l => l.slice(2).split(/[:：]/)[0].trim());
   const scenes = new Map();
   for (const c of board.cuts) {
-    const s = scenes.get(c.장면) ?? { from: c.번호, to: c.번호, 초: 0, 대사: 0 };
-    Object.assign(s, { to: c.번호, 초: s.초 + c.초, 대사: s.대사 + dialogue(c).length });
+    const s = scenes.get(c.장면) ?? { from: c.번호, to: c.번호, 숏: 0, 초: 0, 대사: 0 };
+    Object.assign(s, { to: c.번호, 숏: s.숏 + c.숏.length, 초: s.초 + c.초, 대사: s.대사 + dialogue(c).length });
     scenes.set(c.장면, s);
   }
   const scriptScenes = readText(join(dir, FILES.대본)).split('\n').filter(l => /^## /.test(l)).map(l => l.slice(3).trim());
   const total = board.cuts.reduce((s, c) => s + c.초, 0);
   const person = input.사진.find(p => p.종류 === '인물');
-  return [`컷 ${board.cuts.length}개 · 총 ${total}초 · 기준 사진 ${input.사진.length}장`, '', '| 장면 | 컷 | 초 | 대사 |', '|---|---|---|---|',
-    ...[...scenes].map(([n, s], i) => `| ${scriptScenes[i] ?? n} | ${s.from}–${s.to} | ${s.초} | ${s.대사} |`), '',
+  const shots = board.cuts.reduce((s, c) => s + c.숏.length, 0);
+  return [`컷 ${board.cuts.length}개(숏 ${shots}개) · 총 ${total}초 · 기준 사진 ${input.사진.length}장`, '', '| 장면 | 컷 | 숏 | 초 | 대사 |', '|---|---|---|---|---|',
+    ...[...scenes].map(([n, s], i) => `| ${scriptScenes[i] ?? n} | ${s.from === s.to ? s.from : `${s.from}–${s.to}`} | ${s.숏} | ${s.초} | ${s.대사} |`), '',
     `배역: ${names('인물').join(', ')}`, `장소: ${names('장소').join(', ')}`, `소품: ${names('소품').join(', ') || '없음'}`,
     person ? `사진 프롬프트 예시(${person.id}): ${person.프롬프트}` : ''].join('\n').trim();
 }

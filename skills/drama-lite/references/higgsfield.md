@@ -12,7 +12,7 @@
 ## 견적 (2단계, 한 번)
 - 사용자가 다른 모델을 골랐으면 먼저 `models_explore`(action `get`, `model_id`: `진행.json` 설정의 영상모델)로 참조 role·화질·길이 범위를 확인한다.
 - 사진: `estimate_image_cost` 한 번(9:16)으로 받은 장당 금액 × 장수.
-- 영상: 컷마다 `estimate_video_cost`(`params`: model, prompt, mode, duration=컷 초, resolution, aspect_ratio, generate_audio true). 업로드 전이라 medias 없이 견적해도 된다.
+- 영상: 컷(숏 여러 개를 담은 긴 클립)마다 `estimate_video_cost`(`params`: model, prompt, mode, duration=컷 초, resolution, aspect_ratio, generate_audio true). 업로드 전이라 medias 없이 견적해도 된다.
 - 사진+영상 합계와 `balance`를 한 번에 보여 주고 승인 문장 `<합계>크레딧 승인, 끝까지 만들어 줘`를 안내한다. 컷별 금액은 제출 때 그대로 쓴다.
 
 ## 컷 제출 (next.mjs가 `컷 생성`을 안내할 때)

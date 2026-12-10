@@ -70,6 +70,14 @@ export function subtitles(cuts, durations) {
     // 대사가 여러 줄이면 글자 수 비율로 클립 길이를 나눈다.
     const lines = dialogue(c), start = at + Math.min(0.3, d * 0.1), span = d - Math.min(0.3, d * 0.1) - Math.min(0.2, d * 0.05);
     const total = lines.reduce((t, l) => t + l.대사.length, 0);
+    // 숏이 여럿인 컷은 컷입력의 대사시각(콘티 숏 구간)을 실제 클립 길이에 맞춰 쓴다.
+    const times = Array.isArray(c.대사시각) && c.대사시각.length === lines.length && c.초 > 0 ? c.대사시각 : null;
+    if (times) {
+      const k = d / c.초;
+      lines.forEach((l, j) => out.push(`${++n}\n${stamp(at + Math.min(times[j][0] * k + 0.2, d))} --> ${stamp(at + Math.min(times[j][1] * k - 0.05, d))}\n${l.대사}\n`));
+      at += d;
+      return;
+    }
     let from = start;
     for (const l of lines) {
       const to = from + span * l.대사.length / total;

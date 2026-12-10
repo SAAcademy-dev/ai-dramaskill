@@ -1,6 +1,6 @@
 {
   "name": "ai-drama-lite",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "대본에서 Higgsfield 숏드라마 최종본까지 가볍게 만드는 제작 키트",
   "author": { "name": "yunho0000" },
   "repository": "https://github.com/SAAcademy-dev/ai-drama-lite",
