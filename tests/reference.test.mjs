@@ -56,6 +56,9 @@ test('참고 영상: 첨부 → 분석 → 컷 분석 → 대사 요청 → 변�
   cpSync(join(fixture, '대본.md'), join(dir, '대본.md'));
   step('콘티 작성');
   cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
+  // 각색은 원본 컷 번호·컷 수에 묶이지 않는다.
+  step('컷입력 작성');
+  await run(dir, '변경', ['얼굴만', '서아']);
   step('콘티 검사');
   assert.match(readFileSync(join(dir, '검사결과.txt'), 'utf8'), /원본컷 칸에 참고 영상 컷 번호\(1~3\)/);
 });

@@ -179,8 +179,10 @@ export function checkFile(dir, kind) {
   let result;
   if (kind === '대본') result = checkScript(readText(file));
   const progress = readJson(join(dir, FILES.진행), {});
-  const refCuts = progress.참고 ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
-  const target = progress.참고 ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
+  // 원본 컷 구조는 얼굴만 교체일 때만 따른다. 각색은 일반 대본과 같은 기준으로 검사한다.
+  const face = progress.참고?.방식 === '얼굴만';
+  const refCuts = face ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
+  const target = face ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
   if (kind === '콘티') result = checkBoard(readText(file), refCuts, target);
   if (kind === '컷입력') {
     const board = checkBoard(existsSync(join(dir, FILES.콘티)) ? readText(join(dir, FILES.콘티)) : '');
