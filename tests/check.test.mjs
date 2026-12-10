@@ -21,7 +21,7 @@ test('대본·콘티 형식 오류를 알려 준다', () => {
   assert.equal(checkScript('본문만 있음').errors.length, 2);
   const bad = checkBoard('## 인물\n## 장소\n## 컷\n| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |\n|---|---|---|---|---|---|---|---|\n| 2 | 1 | 30 | 와이드 |  | - | 안녕 | 아니오 |');
   assert.ok(bad.errors.some(e => /컷 번호/.test(e)));
-  assert.ok(bad.errors.some(e => /3~15/.test(e)));
+  assert.ok(bad.errors.some(e => /3~20/.test(e)));
   assert.ok(bad.errors.some(e => /화자/.test(e)));
 });
 

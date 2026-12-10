@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { decide, format, init, LIMIT } from '../scripts/next.mjs';
@@ -14,7 +14,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   const step = expect => {
     const s = decide(dir);
     const text = format(s);
-    assert.ok([...text].length <= LIMIT, `${s.단계}: ${[...text].length}자`);
+    assert.ok([...text].length <= LIMIT && !text.includes('…'), `${s.단계}: ${[...text].length}자`);
     seen.push(s.단계);
     assert.equal(s.단계, expect, text);
     return s;
@@ -36,7 +36,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   mkdirSync(join(dir, 'images/영상참조'), { recursive: true });
   for (const id of ['한서아', '박팀장', '사장', '사무실', '회의실']) writeFileSync(join(dir, `images/영상참조/${id}.png`), 'x');
   for (const id of ['한서아', '박팀장', '사장', '사무실', '회의실']) { claim(dir, `사진:${id}`, 2); await run(dir, '작업', [`사진:${id}`, 'img']); }
-  assert.match(step('사진 추가 승인').할일, /명품가방/);
+  assert.match(step('사진 생성 한도 추가').할일, /명품가방/);
   writeFileSync(join(dir, 'images/영상참조/명품가방.png'), 'x');
   assert.equal(step('영상 견적').사용자, '콘티 만들고 영상 견적 보여 줘');
 
@@ -64,7 +64,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   for (const n of [2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]) { claim(dir, `컷:${n}`, 4); await run(dir, '작업', [`컷:${n}`, `job-${n}`]); }
   assert.match(step('컷 수신').할일, /컷 2,3,5/);
   await complete(dir, '컷:3', join(dir, 'clip.mp4'));
-  assert.match(step('이어받기 프레임').할일, /lastframe .* clips\/03\.mp4 04/);
+  assert.match(step('이어받기 프레임').할일, /lastframe clips\/03\.mp4 04/);
   mkdirSync(join(dir, 'images/이어받기'), { recursive: true });
   writeFileSync(join(dir, 'images/이어받기/04.png'), 'x');
   assert.match(step('컷 생성').할일, /컷 4 제출/);
@@ -85,4 +85,37 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   await run(dir, '확인', []);
   step('완료');
   assert.equal(new Set(seen).size, 18);
+});
+
+test('소재 입력은 기획안 선택 → 이야기판 승인 → 대본 순서로 간다', async t => {
+  const dir = join(tempDir(t), '새 작품');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, '원문.txt'), '회사에서 연차 쓰는 걸로 팀장과 신입이 부딪히는 이야기');
+  const step = expect => { const s = decide(dir); assert.equal(s.단계, expect, format(s)); assert.ok([...format(s)].length <= LIMIT); return s; };
+  assert.doesNotMatch(step('대본 작성').할일, /할 일/);
+  const idea = n => ({ 번호: n, 인물: '팀장과 신입', 갈등: '연차 독점', 결말형: '참교육', 보여주기: '달력 클로즈업' });
+  writeFileSync(join(dir, '기획.json'), JSON.stringify({ 원문종류: '소재', 기획안: [idea(1), idea(2)], 선택: null, 이야기판: null, 승인: false }));
+  step('기획 검사');
+  writeFileSync(join(dir, '기획.json'), JSON.stringify({ 원문종류: '소재', 기획안: [idea(1), idea(2), idea(3)], 선택: null, 이야기판: null, 승인: false }));
+  assert.equal(step('기획안 선택').사용자, '2번 기획안으로 해 줘');
+  await run(dir, '기획', ['선택', '2']);
+  assert.match(step('이야기판 작성').할일, /할 일: 이야기판/);
+  const saved = JSON.parse(readFileSync(join(dir, '기획.json'), 'utf8'));
+  saved.이야기판 = { 기: '신입이 연휴마다 연차', 승: '팀장 부탁 거절', 전: '포상 규칙', 결: '팀장이 규칙 실행' };
+  writeFileSync(join(dir, '기획.json'), JSON.stringify(saved));
+  step('이야기판 승인');
+  await run(dir, '기획', ['수정', '결말을', '더', '통쾌하게']);
+  assert.match(step('이야기판 작성').할일, /이야기판/);
+  saved.수정요청 = ''; writeFileSync(join(dir, '기획.json'), JSON.stringify(saved));
+  await run(dir, '기획', ['승인']);
+  assert.match(step('대본 작성').할일, /할 일: 대본/);
+  cpSync(join(fixture, '대본.md'), join(dir, '대본.md'));
+  step('콘티 작성');
+});
+
+test('확정 대본 흐름에는 기획 확인이 나타나지 않는다', t => {
+  const dir = join(tempDir(t), '확정');
+  init(dir, join(fixture, '대본.md'));
+  writeFileSync(join(dir, '기획.json'), JSON.stringify({ 원문종류: '확정 대본' }));
+  assert.equal(decide(dir).단계, '대본 작성');
 });

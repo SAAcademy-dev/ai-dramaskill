@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 export const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = { 진행: '진행.json', 원문: '원문.txt', 대본: '대본.md', 콘티: '콘티.md', 컷입력: '컷입력.json',
-  접수: '접수.json', 검수: '검수.md', 검사: '검사결과.txt', 최종: 'final.mp4' };
+  접수: '접수.json', 기획: '기획.json', 검수: '검수.md', 검사: '검사결과.txt', 최종: 'final.mp4' };
 
 export const sha256 = data => createHash('sha256').update(data).digest('hex');
 export const fileHash = file => existsSync(file) && statSync(file).isFile() ? sha256(readFileSync(file)) : null;
@@ -25,7 +25,7 @@ export function decodeText(bytes) {
   catch { return new TextDecoder('euc-kr').decode(bytes); } // 한글 Windows 메모장(CP949) 저장본
 }
 
-export const readText = file => decodeText(readFileSync(file));
+export const readText = file => decodeText(readFileSync(file)).replace(/\r\n?/g, "\n");
 export function readJson(file, fallback) {
   if (!existsSync(file)) return fallback;
   try { return JSON.parse(readText(file)); }

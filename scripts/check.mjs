@@ -24,6 +24,23 @@ export function promptBody(prompt, line = '') {
   return body.split('\n').map(s => s.trim()).filter(s => s && !/^[^:：\n]{1,20}[:：]\s*[“"]?\s*[”"]?$/.test(s)).join('\n');
 }
 
+// ---------- 기획.json (소재일 때만) ----------
+export const ENDINGS = ['사이다', '참교육', '갈등'];
+export function checkPlan(plan) {
+  const errors = [];
+  const filled = v => typeof v === 'string' && v.trim();
+  if (!['소재', '확정 대본'].includes(plan?.원문종류)) return ['원문종류는 "소재" 또는 "확정 대본"입니다.'];
+  if (plan.원문종류 !== '소재') return errors;
+  if (!Array.isArray(plan.기획안) || plan.기획안.length !== 3) errors.push('기획안은 3개입니다.');
+  (plan.기획안 ?? []).forEach((a, i) => {
+    for (const k of ['인물', '갈등', '보여주기']) if (!filled(a?.[k])) errors.push(`기획안 ${i + 1}: ${k}가 비었습니다.`);
+    if (!ENDINGS.includes(a?.결말형)) errors.push(`기획안 ${i + 1}: 결말형은 ${ENDINGS.join('·')} 중 하나입니다.`);
+  });
+  if (plan.선택 != null && ![1, 2, 3].includes(plan.선택)) errors.push('선택은 1~3입니다.');
+  if (plan.이야기판 != null) for (const k of ['기', '승', '전', '결']) if (!filled(plan.이야기판[k])) errors.push(`이야기판의 ${k}가 비었습니다.`);
+  return errors;
+}
+
 // ---------- 대본.md ----------
 export function checkScript(text) {
   const errors = [];
@@ -61,7 +78,7 @@ export function checkBoard(text) {
   if (!cuts?.length) return { errors: [...errors, '`| 컷 | 장면 | 초 | 구도 | 동작 | 화자 | 대사 | 이어받기 |` 표에 컷이 한 줄 이상 필요합니다.'], cuts: [] };
   cuts.forEach((c, i) => {
     if (c.번호 !== i + 1) errors.push(`${i + 1}번째 줄의 컷 번호가 ${c.번호}입니다. 1부터 차례로 적으세요.`);
-    if (!Number.isInteger(c.초) || c.초 < 3 || c.초 > 15) errors.push(`컷 ${c.번호}: 초는 3~15 정수로 적으세요.`);
+    if (!Number.isInteger(c.초) || c.초 < 3 || c.초 > 20) errors.push(`컷 ${c.번호}: 초는 3~20 정수로 적으세요(영상 모델 범위).`);
     if (!c.동작) errors.push(`컷 ${c.번호}: 동작이 비었습니다.`);
     if (c.대사 && !c.화자) errors.push(`컷 ${c.번호}: 대사의 화자가 없습니다.`);
   });

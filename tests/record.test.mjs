@@ -38,7 +38,7 @@ test('승인 범위와 한도를 넘으면 접수하지 않는다', async t => {
   await run(dir, '작업', ['컷:3', 'job-3']);
   await run(dir, '실패', ['컷:3', 'nsfw']);
   assert.equal(spent(loadReceipts(dir), '영상'), 10);
-  assert.throws(() => claim(dir, '컷:3', 10), /남은 영상 한도 5/);
+  assert.throws(() => claim(dir, '컷:3', 10), /남은 영상 생성 한도 5/);
   assert.match(usage(dir), /영상 10\/15/);
 });
 
@@ -59,7 +59,7 @@ test('재생성은 이전 영상을 보관하고 승인을 다시 받게 한다'
   await complete(dir, '컷:2', join(dir, 'b.mp4'));
   regenerate(dir, 2, '얼굴 다름');
   assert.ok(!existsSync(join(dir, 'clips/02.mp4')));
-  assert.ok(!loadProgress(dir).승인.영상.컷.includes(2));
+  assert.ok(!loadProgress(dir).승인컷.includes(2));
   approve(dir, '영상', 5, '2');
   assert.match(claim(dir, '컷:2', 5), /접수/);
 });

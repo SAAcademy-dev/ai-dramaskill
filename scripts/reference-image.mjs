@@ -2,7 +2,7 @@
 // - 여러 칸 설정 시트에서 대표 큰 칸(메인 뷰) 하나만 잘라 영상 참조로 쓴다. 원본 시트는 그대로 둔다.
 // - 모델이 원본 PNG를 직접 읽지 않도록 긴 변 768px 이하의 확인용 사본과 모음, 클립 타일을 만든다.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decode, isPng, solidPng } from './png.mjs';
@@ -200,11 +200,12 @@ const ratio = text => text === undefined ? undefined : text === 'whole' ? false
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [command, project, ...rest] = process.argv.slice(2);
-    if (!project || !rest.length) throw new Error('사용법: node reference-image.mjs <preview|panel|tile|lastframe> <작품 폴더> <작품 안 경로...> [panel: x,y,w,h|whole] [tile: 장수] [lastframe: 컷 번호]');
+    const [project, command, ...rest] = process.argv.slice(2);
+    if (!project || !rest.length) throw new Error('사용법: node reference-image.mjs <작품 폴더> <preview|panel|tile|lastframe> <작품 안 경로...> [panel: x,y,w,h|whole] [tile: 장수] [lastframe: 컷 번호]');
     const folder = resolve(project);
     let result = null;
-    if (command === 'preview') result = previewImage(folder, rest);
+    if (command === 'preview') result = previewImage(folder, rest.flatMap(p => existsSync(projectFile(folder, p)) && statSync(projectFile(folder, p)).isDirectory()
+      ? readdirSync(projectFile(folder, p)).filter(f => /\.(png|jpe?g|webp)$/i.test(f)).sort().map(f => `${p}/${f}`) : [p]));
     if (command === 'panel' && rest.length <= 2) {
       result = videoReference(folder, rest[0], ratio(rest[1]));
       result.preview = previewImage(folder, [result.file]).file;
