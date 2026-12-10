@@ -97,6 +97,8 @@ export function checkBoard(text, refCuts = 0, target = 0) {
     if (c.대사 && !c.화자) errors.push(`컷 ${c.번호}: 대사의 화자가 없습니다.`);
     const lines = dialogue(c), who = c.화자.split(SEP);
     if (who.length > 1 && who.length !== lines.length) errors.push(`컷 ${c.번호}: 대사 ${lines.length}줄에 화자 ${who.length}명입니다. 화자를 줄마다 " / "로 적거나 한 명만 적으세요.`);
+    const acts = c.동작.split(/[,，.;]|\s(?:그리고|하고|하자|하며|한 뒤)\s/).filter(s => s.trim()).length;
+    if (acts > 3) errors.push(`컷 ${c.번호}: 동작이 ${acts}가지입니다. 한 컷은 배경 한 마디+행동 두 가지까지, 나머지는 다음 컷으로 나누세요.`);
     if (lines.length > 3) errors.push(`컷 ${c.번호}: 한 컷 대사는 3줄까지입니다.`);
     if (new Set(who).size > 2) errors.push(`컷 ${c.번호}: 한 컷에서 말하는 사람은 2명까지입니다.`);
     const talk = lines.reduce((s, l) => s + [...l.대사.replace(/\s/g, '')].length, 0);
@@ -104,7 +106,7 @@ export function checkBoard(text, refCuts = 0, target = 0) {
     if (refCuts && !(Number.isInteger(c.원본컷) && c.원본컷 >= 1 && c.원본컷 <= refCuts)) errors.push(`컷 ${c.번호}: 원본컷 칸에 참고 영상 컷 번호(1~${refCuts})를 적으세요.`);
   });
   const total = cuts.reduce((s, c) => s + (c.초 || 0), 0);
-  if (target && total > target * 1.5) errors.push(`총 ${total}초가 목표 ${target}초보다 많이 깁니다. 같은 감정의 반응·이동 컷을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
+  if (target && total > target * 1.25) errors.push(`총 ${total}초가 목표 ${target}초보다 깁니다(${Math.floor(target * 1.25)}초까지). 같은 감정의 반응·이동 컷을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
   if (target && !refCuts && cuts.length > cutLimit(target)) errors.push(`컷이 ${cuts.length}개입니다. ${target}초면 ${cutLimit(target)}개 이하로, 같은 사람의 이어지는 대사나 짧게 주고받는 대사를 한 컷에 " / "로 묶으세요.`);
   return { errors, cuts, summary: `컷 ${cuts.length}개, 합계 ${total}초` };
 }

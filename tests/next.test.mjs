@@ -119,3 +119,16 @@ test('확정 대본 흐름에는 기획 확인이 나타나지 않는다', t => 
   writeFileSync(join(dir, '기획.json'), JSON.stringify({ 원문종류: '확정 대본' }));
   assert.equal(decide(dir).단계, '대본 작성');
 });
+
+test('새작품: 파일 이름 꼬리를 떼어 output/<제목> 폴더를 만들고 겹치면 번호를 붙인다', async () => {
+  const { newWork, workTitle } = await import('../scripts/next.mjs');
+  const { mkdtempSync, writeFileSync: write } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  assert.equal(workTitle('제 권리거든요_시연대본.txt'), '제 권리거든요');
+  assert.equal(workTitle('x.txt', '# 연차 전쟁\n본문'), '연차 전쟁');
+  const work = mkdtempSync(join(tmpdir(), 'lite-'));
+  const src = join(work, '제 권리거든요_시연대본.txt');
+  write(src, '팀장: 안녕\n');
+  assert.equal(newWork(work, src), join(work, 'output', '제 권리거든요'));
+  assert.equal(newWork(work, src), join(work, 'output', '제 권리거든요 2'));
+});

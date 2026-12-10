@@ -32,6 +32,23 @@ export function init(dir, source) {
   if (!existsSync(join(dir, FILES.진행))) saveProgress(dir, newProgress(basename(dir)));
 }
 
+// 작품 제목: 원문 첫 "# 제목" 줄, 없으면 파일 이름에서 "_시연대본"·"(최종)" 같은 꼬리를 뗀 것.
+export function workTitle(source, text = '') {
+  const head = text.match(/^#\s+(.+)$/m)?.[1];
+  const stem = basename(source).replace(/\.[^.]+$/, '');
+  const title = head ?? stem.replace(/[_\s-]*[(\[]?(?:시연|최종|수정|초안|원고|대본|스크립트|script|final|v\d+).*$/i, '').replace(/[_\s-]*$/, '');
+  return (title || stem).replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 40);
+}
+
+// 새 작품 폴더: <작업 폴더>/output/<제목>, 같은 이름이 있으면 "제목 2", "제목 3".
+export function newWork(workDir, source) {
+  const title = workTitle(source, VIDEO_EXT.test(source) ? '' : readSource(source));
+  let dir = join(workDir, 'output', title);
+  for (let n = 2; existsSync(dir); n++) dir = join(workDir, 'output', `${title} ${n}`);
+  init(dir, source);
+  return dir;
+}
+
 const agent = (name, extra = '') => `${name} 에이전트를 한 번 호출하세요. 프롬프트: "작품 폴더: <절대 경로>, 플러그인 폴더: <절대 경로>${extra}"`;
 const say = (단계, 수업, 할일, 사용자) => ({ 단계, 수업, 할일, 사용자 });
 
@@ -145,10 +162,16 @@ export function format(step) {
 
 if (isMain(import.meta.url)) {
   try {
-    const [dirArg, source] = process.argv.slice(2);
-    if (!dirArg) throw new Error('사용법: node next.mjs <작품 폴더> [원문 파일]');
-    const dir = resolve(dirArg);
-    if (source) init(dir, resolve(source));
+    let [dirArg, source, extra] = process.argv.slice(2);
+    if (!dirArg) throw new Error('사용법: node next.mjs <작품 폴더> [원문 파일] | node next.mjs 새작품 <작업 폴더> <원문 파일>');
+    let dir;
+    if (dirArg === '새작품') {
+      dir = newWork(resolve(source), resolve(extra));
+      console.log(`작품 폴더: ${dir}`);
+    } else {
+      dir = resolve(dirArg);
+      if (source) init(dir, resolve(source));
+    }
     const step = decide(dir);
     if (existsSync(join(dir, FILES.진행))) {
       const p = loadProgress(dir);
