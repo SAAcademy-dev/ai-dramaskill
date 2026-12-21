@@ -69,6 +69,18 @@ export function checkPlan(plan) {
 }
 
 // ---------- 대본.md ----------
+const scriptLine = /^[^:：(\-#\s][^:：]{0,19}[:：]\s*\S/;
+
+function spaceScriptLines(text) {
+  const lines = text.split('\n');
+  const firstScene = lines.findIndex(line => line.startsWith('## '));
+  if (firstScene < 0) return text;
+  // Markdown에서는 빈 줄 없는 연속 대사와 지문이 한 문단으로 보인다.
+  return lines.map((line, i) =>
+    i > firstScene && scriptLine.test(line) && lines[i - 1].trim() ? '\n' + line : line
+  ).join('\n');
+}
+
 export function checkScript(text) {
   const errors = [];
   if (!/^# \S/m.test(text)) errors.push('첫 줄에 `# 제목`이 필요합니다.');
@@ -78,7 +90,7 @@ export function checkScript(text) {
   scenes.forEach((scene, i) => {
     const body = scene.split('\n').slice(1).filter(s => s.trim());
     if (!body.length) errors.push(`장면 ${i + 1}에 지문이나 대사가 없습니다.`);
-    lines += body.filter(s => /^[^:：(\-#\s][^:：]{0,19}[:：]\s*\S/.test(s) && !/^지문[:：]/.test(s)).length;
+    lines += body.filter(s => scriptLine.test(s) && !/^지문[:：]/.test(s)).length;
   });
   return { errors, summary: `장면 ${scenes.length}개, 대사 ${lines}줄` };
 }
@@ -236,7 +248,15 @@ export function checkFile(dir, kind) {
   const file = join(dir, FILES[kind]);
   if (!existsSync(file)) return { errors: [`${FILES[kind]}이 없습니다.`], fixes: [] };
   let result;
-  if (kind === '대본') result = checkScript(readText(file));
+  if (kind === '대본') {
+    const text = readText(file);
+    result = checkScript(text);
+    const formatted = spaceScriptLines(text);
+    if (!result.errors.length && formatted !== text) {
+      writeFileSync(file, formatted);
+      result.fixes = ['대사와 지문 사이에 빈 줄 추가'];
+    }
+  }
   const progress = readJson(join(dir, FILES.진행), {});
   // 원본 컷 구조는 얼굴만 교체일 때만 따른다. 각색은 일반 대본과 같은 기준으로 검사한다.
   const face = progress.참고?.방식 === '얼굴만';

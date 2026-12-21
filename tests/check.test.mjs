@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkBoard, checkCutInput, checkScript, cutLimit, exaggerated, NO_INSERT, PROMPT_LIMIT, promptBody } from '../scripts/check.mjs';
-import { fixture } from './helpers.mjs';
+import { checkBoard, checkCutInput, checkFile, checkScript, cutLimit, exaggerated, NO_INSERT, PROMPT_LIMIT, promptBody } from '../scripts/check.mjs';
+import { fixture, tempDir } from './helpers.mjs';
 
 const board = checkBoard(readFileSync(join(fixture, '콘티.md'), 'utf8'));
 const base = () => JSON.parse(readFileSync(join(fixture, '컷입력.json'), 'utf8'));
@@ -17,6 +17,24 @@ test('샘플 대본·콘티·컷입력은 통과한다', () => {
   const r = checkCutInput(base(), board.cuts);
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.fixes, []);
+});
+
+test('대본 검사에서 대사와 지문을 별도 문단으로 저장한다', t => {
+  const dir = tempDir(t);
+  const file = join(dir, '대본.md');
+  const original = join(dir, '원문.txt');
+  const lines = ['# 식당', '## 장면 1 · 홀 · 점심', '지문: 직원이 고개를 든다.',
+    '손님: 계산해 주세요.', '손님: 카드로 할게요.', '직원：네.', '지문: 직원이 카드를 받는다.'];
+  const text = lines.join('\n') + '\n';
+  writeFileSync(original, text);
+  writeFileSync(file, text);
+
+  const checked = checkFile(dir, '대본');
+  assert.equal(checked.summary, '장면 1개, 대사 3줄');
+  assert.deepEqual(checked.fixes, ['대사와 지문 사이에 빈 줄 추가']);
+  assert.equal(readFileSync(file, 'utf8'), lines.slice(0, 2).join('\n') + '\n\n' + lines.slice(2).join('\n\n') + '\n');
+  assert.equal(readFileSync(original, 'utf8'), text);
+  assert.deepEqual(checkFile(dir, '대본').fixes, []);
 });
 
 test('대본·콘티 형식 오류를 알려 준다', () => {
