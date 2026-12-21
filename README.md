@@ -68,6 +68,11 @@ node --test "tests/*.test.mjs"
 
 ## 바뀐 점
 
+### 0.3.1
+- 대본 준비가 끝나면 사진·영상 예상 비용을 자동으로 계산하고 생성 승인만 한 번 받습니다.
+- 대본의 대사와 지문을 각각 별도 문단으로 표시합니다.
+- 컷·숏별 시간, 구도, 동작과 화자별 대사를 담은 `콘티-보기.md`를 자동으로 만듭니다.
+
 ### 0.3.0
 - 이 저장소가 수강생용 기본 키트 `SAAcademy-dev/ai-dramaskill`이 됐습니다. 설치 이름은 `ai-drama-kit@ai-dramaskill`이고, Higgsfield 연결 이름은 `plugin:ai-drama-kit:higgsfield`입니다.
 - 이전 메인 키트(전체판)는 `SAAcademy-dev/ai-dramaskill-full`로 옮겼습니다. 설치 이름은 `ai-drama-kit@ai-dramaskill-full`입니다.
