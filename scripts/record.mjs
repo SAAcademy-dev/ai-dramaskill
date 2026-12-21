@@ -6,9 +6,11 @@ import { fetchTo } from './higgsfield-media.mjs';
 import { clipFile, FILES, fileHash, isMain, pad, readJson, saveJson } from './lib.mjs';
 
 export const DEFAULTS = { 화질: '480p', 비율: '9:16', 영상모델: 'seedance_2_5_flash', 자막: true, 화풍: '실사풍', 길이: 60 };
+import { REFERENCE_MODES } from './reference.mjs';
+
 const HELP = `명령: 설정 키=값… | 생성한도 <크레딧> | 접수 <키>=<견적>… | 작업 <키>=<job_id>… |
 완료 <키> <결과 URL|파일> | 실패 <키> [사유] | 재생성 <컷번호> [사유] | 미디어 <파일> [media_id] |
-기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 변경 <각색|얼굴만> <바꿀 점> | 사용   (키: 컷:N 또는 사진:id)`;
+기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 변경 <1|2|3|각색|얼굴만> [바꿀 점] | 사용   (키: 컷:N 또는 사진:id)`;
 
 // 생성 한도는 사진·영상을 합친 크레딧 하나다(예전 { 사진, 영상 } 기록은 합쳐 읽는다).
 export function loadProgress(dir) {
@@ -189,11 +191,12 @@ export async function run(dir, command, args) {
     case '변경': {
       const p = loadProgress(dir);
       if (!p.참고) throw new Error('참고 영상 작품이 아닙니다.');
-      if (!['각색', '얼굴만'].includes(args[0])) throw new Error('변경 각색 <바꿀 점> 또는 변경 얼굴만 <바꿀 얼굴>로 적으세요.');
-      p.참고.방식 = args[0];
+      const mode = /^[1-3]$/.test(args[0]) ? REFERENCE_MODES[Number(args[0]) - 1] : args[0];
+      if (![...REFERENCE_MODES, '각색', '얼굴만'].includes(mode)) throw new Error('변경 1(원본 유지), 2(최소 변경), 3(편집문법) 중 하나를 적으세요.');
+      p.참고.방식 = mode;
       p.참고.변경 = args.slice(1).join(' ');
       saveProgress(dir, p);
-      return `참고 영상 ${args[0]}: ${p.참고.변경}`;
+      return `참고 영상 ${mode}: ${p.참고.변경}`;
     }
     case '사용': return usage(dir);
     default: throw new Error(HELP);

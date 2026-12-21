@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 export const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FILES = { 진행: '진행.json', 원문: '원문.txt', 대본: '대본.md', 콘티: '콘티.md', 콘티보기: '콘티-보기.md', 컷입력: '컷입력.json',
-  접수: '접수.json', 기획: '기획.json', 레퍼런스: '레퍼런스.json', 대사: '대사.txt', 검사: '검사결과.txt', 최종: 'final.mp4' };
+  접수: '접수.json', 기획: '기획.json', 레퍼런스: '레퍼런스.json', 편집문법: '편집문법.md', 대사: '대사.txt', 검사: '검사결과.txt', 최종: 'final.mp4' };
 
 const completionDate = new Intl.DateTimeFormat('en', {
   timeZone: 'Asia/Seoul', year: '2-digit', month: '2-digit', day: '2-digit',

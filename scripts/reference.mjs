@@ -1,12 +1,23 @@
 // 참고 영상 분석: 실측 길이, 장면 전환으로 컷 나누기, 컷별 대표 프레임과 모음 한 장, 오디오 wav. 결과는 레퍼런스.json 하나.
 // 사용법: node reference.mjs <작품 폴더> [영상 파일(작품 안)]
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
 import { FILES, isMain, pad, projectFile, readJson, saveJson } from './lib.mjs';
+import { fetchTo } from './higgsfield-media.mjs';
 import { previewImage } from './reference-image.mjs';
 
 export const VIDEO_EXT = /\.(mp4|mov|webm|m4v)$/i;
+export const REFERENCE_MODES = ['원본 유지', '최소 변경', '편집문법'];
+
+export function referenceUrl(source) {
+  if (!/^https?:\/\//i.test(source)) return null;
+  const url = new URL(source);
+  if (url.username || url.password) throw new Error('로그인 정보가 포함된 링크는 사용할 수 없습니다. 영상 파일을 첨부해 주세요.');
+  return url;
+}
+
+export const isDirectVideo = link => VIDEO_EXT.test(referenceUrl(link)?.pathname ?? '');
 export const MIN_CUT = 0.6;
 const r2 = n => Math.round(n * 100) / 100;
 
@@ -64,12 +75,40 @@ export function analyze(dir, name) {
 // 감독 분석이 끝났는지: 모든 컷에 행동·카메라가 있어야 한다.
 export const analyzed = ref => ref.컷.length > 0 && ref.컷.every(c => String(c.행동 ?? '').trim() && String(c.카메라 ?? '').trim());
 
+async function receiveLinkedVideo(dir, progress) {
+  const { 링크: link } = progress.참고;
+  const name = '참고영상' + extname(referenceUrl(link).pathname).toLowerCase();
+  const path = projectFile(dir, name);
+  const tempDir = mkdtempSync(join(dir, '.reference-'));
+  try {
+    const staged = join(tempDir, name);
+    await fetchTo(link, staged);
+    probeMedia(staged);
+    renameSync(staged, path);
+  } catch {
+    progress.참고.링크확인 = '파일 필요';
+    saveJson(join(dir, FILES.진행), progress);
+    return null;
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+  progress.참고.영상 = name;
+  saveJson(join(dir, FILES.진행), progress);
+  return name;
+}
+
 if (isMain(import.meta.url)) try {
   const [dirArg, name] = process.argv.slice(2);
   const dir = resolve(dirArg);
   const p = readJson(join(dir, FILES.진행), {});
-  const file = name ?? p.참고?.영상;
-  if (!file || !existsSync(projectFile(dir, file))) throw new Error('사용법: node reference.mjs <작품 폴더> [작품 안 영상 파일]');
-  const ref = analyze(dir, file);
-  console.log(`실측 ${ref.길이}초 · 컷 ${ref.컷.length}개 · 대표 프레임 모음 ${ref.모음}${ref.오디오 ? ` · 오디오 ${ref.오디오}(대사 미확인)` : ' · 오디오 없음'}`);
+  let file = name ?? p.참고?.영상;
+  if (!file && p.참고?.링크 && isDirectVideo(p.참고.링크) && p.참고.링크확인 !== '파일 필요') {
+    file = await receiveLinkedVideo(dir, p);
+  }
+  if (file && existsSync(projectFile(dir, file))) {
+    const ref = analyze(dir, file);
+    console.log(`실측 ${ref.길이}초 · 컷 ${ref.컷.length}개 · 대표 프레임 모음 ${ref.모음}${ref.오디오 ? ` · 오디오 ${ref.오디오}(대사 미확인)` : ' · 오디오 없음'}`);
+  } else if (p.참고?.링크) {
+    console.log('링크에서 재생할 영상 파일을 확보한 뒤 작품에 첨부해 주세요.');
+  } else throw new Error('사용법: node reference.mjs <작품 폴더> [작품 안 영상 파일]');
 } catch (error) { console.error(error.message); process.exitCode = 1; }

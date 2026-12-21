@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -23,7 +26,7 @@ test('짧은 조각은 앞 컷에 붙인다', () => {
   assert.deepEqual(cutsFromTimes([0.3, 2, 2.2, 4], 6).map(c => [c.시작, c.끝]), [[0, 2.2], [2.2, 4], [4, 6]]);
 });
 
-test('참고 영상: 첨부 → 분석 → 컷 분석 → 대사 요청 → 변경 지시 → 각색', { skip: !hasFfmpeg && 'ffmpeg 없음' }, async t => {
+test('참고 영상은 세 방식을 안내하고 선택에 필요한 자료만 요청한다', { skip: !hasFfmpeg && 'ffmpeg 없음' }, async t => {
   const work = tempDir(t);
   const video = join(work, '원본 영상.mp4');
   colorVideo(video);
@@ -43,16 +46,27 @@ test('참고 영상: 첨부 → 분석 → 컷 분석 → 대사 요청 → 변�
   assert.ok(existsSync(join(dir, ref.오디오)));
   assert.equal(ref.대사상태, '미확인');
 
-  assert.match(step('참고 영상 컷 분석').할일, /실측 6초·컷 3개.*drama-director.*참고 영상 분석/);
+  const selection = step('제작 방식 선택');
+  assert.match(selection.할일, /실측 6초·컷 3개.*1\. 원본 유지.*2\. 최소 변경.*3\. 편집문법/);
+  await run(dir, '변경', ['3', '공항에서 벌어지는 새 이야기']);
+  assert.match(step('편집문법 분석').할일, /drama-director.*편집문법 분석/);
+  assert.ok(!existsSync(join(dir, '대사.txt')));
+  writeFileSync(join(dir, '편집문법.md'), '결정적인 대사 직후 상대의 반응으로 전환한다.\n');
+  assert.match(step('참고 영상 대본 작성').할일, /drama-writer.*편집문법으로 새 이야기/);
+
+  await run(dir, '변경', ['1', '이름을 민지로']);
+  assert.match(step('참고 영상 컷 분석').할일, /drama-director.*참고 영상 분석/);
   const saved = readJson(join(dir, '레퍼런스.json'));
   saved.컷.forEach(c => Object.assign(c, { 행동: '인물이 걷는다', 카메라: '고정 미디엄', 인물배치: '가운데', 대사: '대사 미확인' }));
   saveJson(join(dir, '레퍼런스.json'), saved);
   step('대사 요청');
   writeFileSync(join(dir, '대사.txt'), '대사 없음\n');
-  assert.equal(step('변경 지시').사용자, '애니메이션풍으로, 장소는 호텔 레스토랑 상견례로 바꿔서 만들어 줘');
-  await run(dir, '설정', ['화풍=애니메이션풍']);
-  await run(dir, '변경', ['각색', '장소를', '호텔', '레스토랑', '상견례로']);
-  assert.match(step('각색').할일, /drama-writer.*할 일: 참고 영상 각색/);
+  assert.match(step('참고 영상 대본 작성').할일, /drama-writer.*참고 영상 원본 유지 대본/);
+  await run(dir, '변경', ['2', '장소를', '호텔', '레스토랑으로']);
+  assert.equal(readJson(join(dir, '진행.json')).참고.변경, '장소를 호텔 레스토랑으로');
+  assert.match(step('참고 영상 대본 작성').할일, /drama-writer.*참고 영상 최소 변경 대본/);
+  await run(dir, '변경', ['각색', '장소 변경']);
+  assert.match(step('참고 영상 대본 작성').할일, /drama-writer.*참고 영상 각색 대본/);
   cpSync(join(fixture, '대본.md'), join(dir, '대본.md'));
   step('콘티 작성');
   cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
@@ -61,6 +75,45 @@ test('참고 영상: 첨부 → 분석 → 컷 분석 → 대사 요청 → 변�
   await run(dir, '변경', ['얼굴만', '서아']);
   step('콘티 검사');
   assert.match(readFileSync(join(dir, '검사결과.txt'), 'utf8'), /원본컷 칸에 참고 영상 컷 번호\(1~3\)/);
+});
+
+test('링크는 직접 영상과 게시 페이지를 같은 방식 선택으로 연결한다', { skip: !hasFfmpeg && 'ffmpeg 없음' }, async t => {
+  const work = tempDir(t);
+  const file = join(work, '원본.mp4');
+  colorVideo(file);
+  const server = createServer((request, response) => {
+    if (request.url === '/blocked.mp4') response.writeHead(403).end();
+    else response.writeHead(200, { 'Content-Type': 'video/mp4' }).end(readFileSync(file));
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => server.close());
+  const exec = promisify(execFile);
+  const nextCli = fileURLToPath(new URL('../scripts/next.mjs', import.meta.url));
+  const referenceCli = fileURLToPath(new URL('../scripts/reference.mjs', import.meta.url));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const direct = join(work, 'output', 'clip');
+  const received = await exec(process.execPath, [nextCli, '새작품', work, base + '/clip.mp4?token=abc']);
+  assert.match(received.stdout, /참고 영상 분석/);
+  await exec(process.execPath, [referenceCli, direct]);
+  assert.equal(readJson(join(direct, '레퍼런스.json')).컷.length, 3);
+  assert.equal(decide(direct).단계, '제작 방식 선택');
+
+  const blocked = join(work, '접근 제한 링크');
+  init(blocked, base + '/blocked.mp4');
+  await run(blocked, '변경', ['2']);
+  await exec(process.execPath, [referenceCli, blocked]);
+  assert.equal(decide(blocked).단계, '참고 영상 파일 확보');
+  assert.ok(!existsSync(join(blocked, '참고영상.mp4')));
+
+  const page = join(work, '게시 링크');
+  init(page, base + '/watch?v=example');
+  assert.equal(decide(page).단계, '제작 방식 선택');
+  await run(page, '변경', ['3']);
+  assert.equal(decide(page).단계, '참고 영상 파일 확보');
+  init(page, file);
+  assert.equal(decide(page).단계, '참고 영상 분석');
+  analyze(page, '원본.mp4');
+  assert.equal(decide(page).단계, '편집문법 분석');
 });
 
 test('콘티 원본컷 검사와 화풍·얼굴만 교체 문구 자동 추가', () => {

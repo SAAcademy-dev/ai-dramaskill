@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { checkFile, checkPlan } from './check.mjs';
 import { clipFile, FILES, finalName, finalTitle, isMain, pad, readJson, readText } from './lib.mjs';
 import { current, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
-import { analyzed, VIDEO_EXT } from './reference.mjs';
+import { analyzed, isDirectVideo, referenceUrl, REFERENCE_MODES, VIDEO_EXT } from './reference.mjs';
 import { readSource } from './source-input.mjs';
 
 export const LIMIT = 300;
@@ -13,12 +13,22 @@ const mtime = f => statSync(f).mtimeMs;
 
 export function init(dir, source) {
   mkdirSync(dir, { recursive: true });
+  const url = referenceUrl(source);
+  if (url) {
+    const p = loadProgress(dir) ?? newProgress(basename(dir));
+    p.참고 ??= {};
+    if ((p.참고.영상 || p.참고.링크) && p.참고.링크 !== url.href) throw new Error('이 작품에 참고 영상이 있습니다. 다른 링크는 새 작품에서 시작하세요.');
+    p.참고.링크 = url.href;
+    saveProgress(dir, p);
+    return;
+  }
   if (source && VIDEO_EXT.test(source)) {
     // 참고 영상은 원래 이름 그대로 작품 폴더에 복사한다.
     const name = basename(source);
     if (resolve(source) !== resolve(dir, name)) copyFileSync(source, join(dir, name));
     const p = loadProgress(dir) ?? newProgress(basename(dir));
-    p.참고 ??= { 영상: name };
+    p.참고 ??= {};
+    p.참고.영상 ??= name;
     saveProgress(dir, p);
     return;
   }
@@ -42,7 +52,8 @@ export function workTitle(source, text = '') {
 
 // 새 작품 폴더: <작업 폴더>/output/<제목>, 같은 이름이 있으면 "제목 2", "제목 3".
 export function newWork(workDir, source) {
-  const title = workTitle(source, VIDEO_EXT.test(source) ? '' : readSource(source));
+  const url = referenceUrl(source);
+  const title = url ? workTitle(basename(url.pathname) || '참고 영상') : workTitle(source, VIDEO_EXT.test(source) ? '' : readSource(source));
   let dir = join(workDir, 'output', title);
   for (let n = 2; existsSync(dir); n++) dir = join(workDir, 'output', `${title} ${n}`);
   init(dir, source);
@@ -62,12 +73,25 @@ export function decide(dir) {
   }
   const p = loadProgress(dir);
   if (p.참고 && !existsSync(join(dir, FILES.대본))) {
+    const { 방식, 영상, 링크, 링크확인 } = p.참고;
+    const needsFile = !영상 && 링크 && (!isDirectVideo(링크) || 링크확인 === '파일 필요');
     const ref = readJson(join(dir, FILES.레퍼런스), null);
+    if (!방식 && (ref || needsFile)) {
+      const details = ref ? `실측 ${ref.길이}초·컷 ${ref.컷.length}개·모음 ${ref.모음}을 보여 주세요. ` : '';
+      return say('제작 방식 선택', 1, details + '1. 원본 유지(말투·이름만) 2. 최소 변경(소품·장소·상황만) 3. 편집문법만 참고해 새 이야기. 번호와 원하는 변경을 받으면 record.mjs 변경 <번호> [바꿀 점]으로 저장하세요.', '1·2·3 중 선택');
+    }
+    if (needsFile) {
+      return say('참고 영상 파일 확보', 1, '링크를 열어 접근 가능한 영상 파일을 확보하고 next.mjs <작품 폴더> <영상 파일>로 같은 작품에 연결하세요. 파일을 확보할 수 없으면 사용자에게 MP4 첨부를 요청하세요.');
+    }
     if (!ref) return say('참고 영상 분석', 1, '`reference.mjs <작품 폴더>`로 실측 길이·컷·대표 프레임 모음을 만드세요.');
-    if (!analyzed(ref)) return say('참고 영상 컷 분석', 1, `첫 답변에 실측 ${ref.길이}초·컷 ${ref.컷.length}개·모음 ${ref.모음}과 Higgsfield(higgsfield.ai › Create Video에서 컷별 생성) 안내. 이어서 ${agent('drama-director', ', 할 일: 참고 영상 분석')}`);
+    if (방식 === REFERENCE_MODES[2]) {
+      const grammar = join(dir, FILES.편집문법);
+      if (!existsSync(grammar) || !readText(grammar).trim()) return say('편집문법 분석', 1, agent('drama-director', ', 할 일: 편집문법 분석'));
+      return say('참고 영상 대본 작성', 1, agent('drama-writer', ', 할 일: 편집문법으로 새 이야기'));
+    }
+    if (!analyzed(ref)) return say('참고 영상 컷 분석', 1, agent('drama-director', ', 할 일: 참고 영상 분석'));
     if (ref.대사상태 === '미확인' && !existsSync(join(dir, FILES.대사))) return say('대사 요청', 1, '받아쓰기 도구가 없어 대사는 미확인입니다. 사용자에게 영상 대사만 붙여 달라고 하고 받은 그대로 <작품 폴더>/대사.txt로 저장(대사가 없으면 "대사 없음"). 들리지 않는 대사는 지어내지 않습니다.', '대사: (영상 속 대사를 순서대로 붙여넣기)');
-    if (!p.참고.방식) return say('변경 지시', 1, '컷 분석을 보여 주고 바꿀 점(화풍·장소·인물 직업·반전 등)을 받아 `record.mjs 변경 각색 "<바꿀 점>"`(얼굴만이면 `변경 얼굴만 "<바꿀 얼굴>"`). 화풍은 `record.mjs 설정 화풍=애니메이션풍`.', '애니메이션풍으로, 장소는 호텔 레스토랑 상견례로 바꿔서 만들어 줘');
-    return say('각색', 1, agent('drama-writer', `, 할 일: ${p.참고.방식 === '얼굴만' ? '얼굴만 교체 대본' : '참고 영상 각색'}`));
+    return say('참고 영상 대본 작성', 1, agent('drama-writer', `, 할 일: ${방식 === '얼굴만' ? '얼굴만 교체 대본' : `참고 영상 ${방식} 대본`}`));
   }
   if (!existsSync(join(dir, FILES.대본))) {
     const plan = readJson(join(dir, FILES.기획), null);
@@ -161,11 +185,11 @@ if (isMain(import.meta.url)) {
     if (!dirArg) throw new Error('사용법: node next.mjs <작품 폴더> [원문 파일] | node next.mjs 새작품 <작업 폴더> <원문 파일>');
     let dir;
     if (dirArg === '새작품') {
-      dir = newWork(resolve(source), resolve(extra));
+      dir = newWork(resolve(source), referenceUrl(extra) ? extra : resolve(extra));
       console.log(`작품 폴더: ${dir}`);
     } else {
       dir = resolve(dirArg);
-      if (source) init(dir, resolve(source));
+      if (source) init(dir, referenceUrl(source) ? source : resolve(source));
     }
     const step = decide(dir);
     if (existsSync(join(dir, FILES.진행))) {

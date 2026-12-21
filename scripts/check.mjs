@@ -134,7 +134,7 @@ export function lineTimes(cut) {
 }
 const clean = v => (v ?? '').replace(/^[-–—]$/, '').replace(/^["“](.*)["”]$/, '$1').trim();
 
-export function checkBoard(text, refCuts = 0, target = 0) {
+export function checkBoard(text, refCuts = 0, target = 0, { 원본유지 = false } = {}) {
   const errors = [];
   for (const section of ['인물', '장소', '컷']) if (!new RegExp(`^## ${section}`, 'm').test(text)) errors.push(`\`## ${section}\` 절이 필요합니다.`);
   const cuts = parseBoard(text);
@@ -166,7 +166,7 @@ export function checkBoard(text, refCuts = 0, target = 0) {
   });
   const total = cuts.reduce((s, c) => s + (c.초 || 0), 0);
   if (target && total > target * 1.25) errors.push(`총 ${total}초가 목표 ${target}초보다 깁니다(${Math.floor(target * 1.25)}초까지). 같은 감정의 반응·이동 숏을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
-  if (target && !refCuts && cuts.length > cutLimit(target)) errors.push(`컷이 ${cuts.length}개입니다. ${target}초면 ${cutGoal(target)}개 안팎(${cutLimit(target)}개 이하)으로, 같은 장면의 숏을 한 컷(10~20초)에 묶으세요.`);
+  if (target && !refCuts && !원본유지 && cuts.length > cutLimit(target)) errors.push(`컷이 ${cuts.length}개입니다. ${target}초면 ${cutGoal(target)}개 안팎(${cutLimit(target)}개 이하)으로, 같은 장면의 숏을 한 컷(10~20초)에 묶으세요.`);
   const shots = cuts.reduce((s, c) => s + c.숏.length, 0);
   return { errors, cuts, summary: `컷 ${cuts.length}개(숏 ${shots}개), 합계 ${total}초` };
 }
@@ -286,9 +286,10 @@ export function checkFile(dir, kind) {
   // 원본 컷 구조는 얼굴만 교체일 때만 따른다. 각색은 일반 대본과 같은 기준으로 검사한다.
   const face = progress.참고?.방식 === '얼굴만';
   const refCuts = face ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
-  const target = face ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
+  const 원본유지 = progress.참고?.방식 === '원본 유지';
+  const target = face || 원본유지 ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
   if (kind === '콘티') {
-    result = checkBoard(readText(file), refCuts, target);
+    result = checkBoard(readText(file), refCuts, target, { 원본유지 });
     if (!result.errors.length) writeBoardView(dir, result.cuts);
   }
   if (kind === '컷입력') {
