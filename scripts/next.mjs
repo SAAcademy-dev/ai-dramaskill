@@ -1,9 +1,9 @@
 // 현재 단계와 다음 행동 한 가지를 300자 이내로 알려 준다. 상태는 작품 폴더의 진행.json 하나.
 // 사용법: node next.mjs <작품 폴더> [원문 파일 또는 참고 영상]   (파일을 주면 작품 폴더를 새로 만든다)
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { checkFile, checkPlan } from './check.mjs';
-import { clipFile, FILES, isMain, pad, readJson, readText } from './lib.mjs';
+import { clipFile, FILES, finalName, finalTitle, isMain, pad, readJson, readText } from './lib.mjs';
 import { current, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
 import { analyzed, VIDEO_EXT } from './reference.mjs';
 import { readSource } from './source-input.mjs';
@@ -127,10 +127,24 @@ export function decide(dir) {
     return say('컷 대기', 2, `컷 ${todo.map(c => c.번호).join(',')}는 앞 컷 결과를 기다립니다. 앞 컷 수신을 먼저 처리하세요.`);
   }
 
-  const final = join(dir, FILES.최종);
-  const newest = Math.max(...cuts.map(c => mtime(join(dir, clipFile(c.번호)))));
-  if (!existsSync(final) || mtime(final) < newest) return say('합본', 2, `멈추지 말고 \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`로 컷을 순서대로 합쳐 final.mp4를 만드세요.`);
-  return say('완료', 2, 'final.mp4를 전달하고 사용 크레딧(`record.mjs 사용`)을 보고하세요. 바꾸고 싶은 컷이 있으면 `record.mjs 재생성 <컷>` 뒤 다시 실행합니다.');
+  const suffix = '_' + finalTitle(dir) + '.mp4';
+  const newestClip = Math.max(...cuts.map(c => mtime(join(dir, clipFile(c.번호)))));
+  const finals = readdirSync(dir, { withFileTypes: true })
+    .filter(file => file.isFile() && /^\d{6}_/.test(file.name) && file.name.slice(6) === suffix)
+    .map(file => ({ name: file.name, time: mtime(join(dir, file.name)) }))
+    .sort((a, b) => b.time - a.time);
+  const legacy = join(dir, FILES.최종);
+  const legacyTime = existsSync(legacy) ? mtime(legacy) : 0;
+  let ready = finals[0]?.time >= newestClip ? finals[0].name : '';
+  if (!ready && legacyTime >= newestClip) {
+    const name = finalName(dir, new Date(legacyTime));
+    if (!existsSync(join(dir, name))) {
+      linkSync(legacy, join(dir, name));
+      ready = name;
+    }
+  }
+  if (!ready) return say('합본', 2, `멈추지 말고 \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`로 컷을 순서대로 합쳐 완성본을 만드세요.`);
+  return say('완료', 2, `작품 폴더의 ${ready}를 전달하고 사용 크레딧(\`record.mjs 사용\`)을 보고하세요. 바꾸고 싶은 컷이 있으면 \`record.mjs 재생성 <컷>\` 뒤 다시 실행합니다.`);
 }
 
 export function format(step) {

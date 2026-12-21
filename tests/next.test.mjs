@@ -78,7 +78,11 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.doesNotMatch(join_.할일, /자막없음/);
   writeFileSync(join(dir, 'final.mp4'), 'x');
   later(join(dir, 'final.mp4'), 5);
-  step('완료');
+  const completed = step('완료');
+  assert.match(completed.할일, /\d{6}_제 권리거든요\.mp4/);
+  const delivery = completed.할일.match(/\d{6}_제 권리거든요\.mp4/)[0];
+  assert.equal(readFileSync(join(dir, delivery), 'utf8'), 'x');
+  assert.equal(decide(dir).할일, completed.할일);
   assert.equal(new Set(seen).size, 14);
 });
 

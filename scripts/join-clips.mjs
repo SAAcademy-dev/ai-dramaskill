@@ -1,12 +1,12 @@
 // 컷 MP4를 콘티 순서대로 합본한다. 작품 폴더를 주면 컷입력.json 순서로 clips/NN.mp4를 합치고
-// 화면 중앙 대화 자막을 넣어 final.mp4를 만든다(자막 전 합본은 합본-자막전.mp4로 보관).
+// 화면 중앙 대화 자막을 넣어 YYMMDD_제목.mp4를 만든다(자막 전 합본은 합본-자막전.mp4로 보관).
 // 사용법: node join-clips.mjs <작품 폴더> [--자막없음]
 //        node join-clips.mjs <결과.mp4> <01.mp4> [02.mp4 ...]
 import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { editFinal } from './edit-final.mjs';
-import { clipFile, FILES, isMain, readJson } from './lib.mjs';
+import { clipFile, FILES, finalName, isMain, readJson } from './lib.mjs';
 import { dialogue } from './check.mjs';
 
 export function probe(path) {
@@ -94,18 +94,25 @@ export function joinProject(dir, { captions = true } = {}) {
   const inputs = cuts.map(c => join(dir, clipFile(c.번호)));
   const lacking = cuts.filter((c, i) => !existsSync(inputs[i])).map(c => c.번호);
   if (lacking.length) throw new Error(`컷 ${lacking.join(',')}의 MP4가 없습니다.`);
-  const final = join(dir, FILES.최종);
-  if (existsSync(final)) renameSync(final, join(dir, `final-이전-${Math.round(statSync(final).mtimeMs)}.mp4`));
   const plain = join(dir, '합본-자막전.mp4');
   rmSync(plain, { force: true });
   const durations = joinClips(plain, inputs);
   const srt = subtitles(cuts, durations);
-  if (captions && srt) {
-    writeFileSync(join(dir, '자막.srt'), srt);
-    editFinal(plain, final, { subtitles: join(dir, '자막.srt') });
-  } else linkSync(plain, final);
+  const temp = mkdtempSync(join(dir, '.final-'));
+  let name;
+  try {
+    const rendered = join(temp, '완성본.mp4');
+    if (captions && srt) {
+      writeFileSync(join(dir, '자막.srt'), srt);
+      editFinal(plain, rendered, { subtitles: join(dir, '자막.srt') });
+    } else linkSync(plain, rendered);
+    name = finalName(dir);
+    const final = join(dir, name);
+    if (existsSync(final)) linkSync(final, join(dir, `final-이전-${basename(temp).slice('.final-'.length)}.mp4`));
+    renameSync(rendered, final);
+  } finally { rmSync(temp, { recursive: true, force: true }); }
   const total = durations.reduce((a, b) => a + b, 0);
-  return `final.mp4 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 중앙 자막' : ''}). 자막 전 합본: 합본-자막전.mp4`;
+  return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 중앙 자막' : ''}). 자막 전 합본: 합본-자막전.mp4`;
 }
 
 if (isMain(import.meta.url)) try {
