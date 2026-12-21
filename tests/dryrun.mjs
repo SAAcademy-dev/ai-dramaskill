@@ -28,9 +28,9 @@ next('대본 후');
 cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
 next('콘티 후');
 cpSync(join(fixture, '컷입력.json'), join(dir, '컷입력.json'));
-next('컷입력 후(1단계 멈춤)');
+next('비용 자동 계산과 생성 승인');
 console.log(node('record.mjs', dir, '생성한도', '45'));
-next('총 견적 승인 후');
+next('생성 승인 후');
 // 이미지 담당 대신: 3칸 시트 1장 + 단일 사진 5장, 영상 참조 만들기
 mkdirSync(join(dir, 'images/기준'), { recursive: true });
 const sheet = solidPng(300, 200, undefined, (x, y) => x === 200 || x === 201 || (x > 201 && y === 100) ? [255, 255, 255] : [(x * 7) % 255, (y * 5) % 255, 90]);
