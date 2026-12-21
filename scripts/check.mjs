@@ -171,6 +171,31 @@ export function checkBoard(text, refCuts = 0, target = 0) {
   return { errors, cuts, summary: `컷 ${cuts.length}개(숏 ${shots}개), 합계 ${total}초` };
 }
 
+function scriptSceneNames(dir) {
+  const file = join(dir, FILES.대본);
+  return existsSync(file) ? readText(file).split('\n').filter(l => l.startsWith('## ')).map(l => l.slice(3).trim()) : [];
+}
+
+function writeBoardView(dir, cuts) {
+  const scenes = scriptSceneNames(dir);
+  const sections = ['# 컷별 콘티', '숏의 시간은 각 컷의 시작을 기준으로 표시합니다.'];
+  for (const cut of cuts) {
+    const scene = scenes[Number(cut.장면) - 1] ?? (cut.장면 ? '장면 ' + cut.장면 : '');
+    const title = ['컷 ' + cut.번호, scene, cut.초 + '초'].filter(Boolean).join(' · ');
+    sections.push('## ' + title);
+    if (cut.원본컷) sections.push('원본 컷 ' + cut.원본컷);
+    if (cut.이어받기) sections.push('앞 컷의 마지막 화면에서 이어집니다.');
+    for (const shot of cut.숏) {
+      const title = ['숏 ' + shot.숏, shot.시작 + '–' + shot.끝 + '초', shot.구도].filter(Boolean).join(' · ');
+      sections.push('### ' + title, shot.동작);
+      for (const line of dialogue(shot)) sections.push('**' + line.화자 + '** · ' + line.대사);
+    }
+  }
+  const file = join(dir, FILES.콘티보기);
+  const text = sections.join('\n\n') + '\n';
+  if (!existsSync(file) || readText(file) !== text) writeFileSync(file, text);
+}
+
 // 숏이 여럿인 컷의 프롬프트에 들어갈 머리말: `숏 1 (0~4초):`
 export const shotHead = s => `숏 ${s.숏} (${s.시작}~${s.끝}초):`;
 
@@ -262,7 +287,10 @@ export function checkFile(dir, kind) {
   const face = progress.참고?.방식 === '얼굴만';
   const refCuts = face ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
   const target = face ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
-  if (kind === '콘티') result = checkBoard(readText(file), refCuts, target);
+  if (kind === '콘티') {
+    result = checkBoard(readText(file), refCuts, target);
+    if (!result.errors.length) writeBoardView(dir, result.cuts);
+  }
   if (kind === '컷입력') {
     const board = checkBoard(existsSync(join(dir, FILES.콘티)) ? readText(join(dir, FILES.콘티)) : '');
     let data;
@@ -291,7 +319,7 @@ export function summarize(dir) {
     Object.assign(s, { to: c.번호, 숏: s.숏 + c.숏.length, 초: s.초 + c.초, 대사: s.대사 + dialogue(c).length });
     scenes.set(c.장면, s);
   }
-  const scriptScenes = readText(join(dir, FILES.대본)).split('\n').filter(l => /^## /.test(l)).map(l => l.slice(3).trim());
+  const scriptScenes = scriptSceneNames(dir);
   const total = board.cuts.reduce((s, c) => s + c.초, 0);
   const person = input.사진.find(p => p.종류 === '인물');
   const shots = board.cuts.reduce((s, c) => s + c.숏.length, 0);

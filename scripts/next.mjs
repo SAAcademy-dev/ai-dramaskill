@@ -100,7 +100,7 @@ export function decide(dir) {
   // 준비가 끝나면 비용을 바로 계산하고 생성 승인만 받는다.
   if (!p.생성한도) {
     const seconds = cuts.reduce((s, c) => s + c.초, 0);
-    return say('생성 승인', 1, `check.mjs <작품 폴더> 요약을 실행하고 references/higgsfield.md 「생성 승인에 표시할 비용」을 따르세요. 사진 최대 ${input.사진.length}장과 컷 ${cuts.length}개(${seconds}초) 중 남은 항목의 비용·잔액을 바로 확인하세요. 제작 요약과 총액을 한 답변에 보여 주고 생성 승인만 요청하세요. 승인 금액은 record.mjs 생성한도에 기록하세요.`, '<합계>크레딧 생성 승인');
+    return say('생성 승인', 1, `check.mjs <작품 폴더> 요약을 실행하고 references/higgsfield.md 「생성 승인에 표시할 비용」을 따르세요. 사진 최대 ${input.사진.length}장과 컷 ${cuts.length}개(${seconds}초) 중 남은 항목의 비용·잔액을 바로 확인하세요. 제작 요약과 총액, 콘티-보기.md 링크를 한 답변에 보여 주고 생성 승인만 요청하세요. 승인 금액은 record.mjs 생성한도에 기록하세요.`, '<합계>크레딧 생성 승인');
   }
   const unclear = [...now.values()].find(r => stateOf(r) === '접수');
   if (unclear) return say('접수 확인', 2, `${unclear.키}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출을 확인해 \`record.mjs 작업 ${unclear.키}=<id>\` 또는 \`record.mjs 실패 ${unclear.키}\`. 확인 전에는 다시 제출하지 마세요.`);

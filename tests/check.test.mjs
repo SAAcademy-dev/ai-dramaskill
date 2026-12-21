@@ -129,6 +129,25 @@ test('총 길이가 목표의 1.5배를 넘으면 줄이라고 한다', () => {
   assert.ok(checkBoard(text, 0, 30).errors.some(e => /목표 30초/.test(e)));
 });
 
+test('검사를 통과한 콘티는 컷과 숏으로 나누고 대사는 화자별 문단으로 보여 준다', t => {
+  const dir = tempDir(t);
+  const original = readFileSync(join(fixture, '콘티.md'), 'utf8');
+  const file = join(dir, '콘티.md');
+  const view = join(dir, '콘티-보기.md');
+  writeFileSync(file, original);
+  writeFileSync(join(dir, '대본.md'), readFileSync(join(fixture, '대본.md')));
+
+  assert.deepEqual(checkFile(dir, '콘티').errors, []);
+  const text = readFileSync(view, 'utf8');
+  assert.match(text, /## 컷 4 · 장면 4 · 사무실 팀장 자리 · 낮 · 24초\n\n### 숏 1 · 0–8초/);
+  assert.match(text, /### 숏 2 · 8–16초 · 오버숄더 투샷\n\n팀장이 서류를 보며[^\n]+\n\n\*\*박팀장\*\* · 서아 씨는 절대 안 될 거니까 신경 끄세요\.\n\n\*\*한서아\*\* · 도대체 왜 안 되는데요!/);
+  assert.equal(readFileSync(file, 'utf8'), original);
+
+  writeFileSync(file, original.replace('도대체 왜 안 되는데요!', '왜 안 돼요?'));
+  assert.deepEqual(checkFile(dir, '콘티').errors, []);
+  assert.match(readFileSync(view, 'utf8'), /\*\*한서아\*\* · 왜 안 돼요\?/);
+});
+
 test('요약은 장면별 컷 범위·배역·사진 예시를 보여 준다', async () => {
   const { summarize } = await import('../scripts/check.mjs');
   const out = summarize(fixture);

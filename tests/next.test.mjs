@@ -35,6 +35,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.equal(approval.수업, 1);
   assert.equal(approval.사용자, '<합계>크레딧 생성 승인');
   assert.match(approval.할일, /컷 4개\(65초\).*비용·잔액을 바로 확인/);
+  assert.match(format(approval), /콘티-보기\.md/);
   assert.doesNotMatch(format(approval), /비용 견적 보여 줘/);
   assert.equal(decide(dir).단계, '생성 승인');
   assert.throws(() => claim(dir, '사진:한서아', 2), /남은 생성 한도 0/);
