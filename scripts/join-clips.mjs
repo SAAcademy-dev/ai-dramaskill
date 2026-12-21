@@ -1,5 +1,6 @@
 // 컷 MP4를 콘티 순서대로 합본한다. 작품 폴더를 주면 컷입력.json 순서로 clips/NN.mp4를 합치고
 // 화면 중앙 대화 자막을 넣어 YYMMDD_제목.mp4를 만든다(자막 전 합본은 합본-자막전.mp4로 보관).
+// 자막 시각은 클립마다 실제 말소리 구간에 맞추고, 말소리를 찾지 못한 클립만 콘티 기준으로 추정한다.
 // 사용법: node join-clips.mjs <작품 폴더> [--자막없음]
 //        node join-clips.mjs <결과.mp4> <01.mp4> [02.mp4 ...]
 import { spawnSync } from 'node:child_process';
@@ -8,6 +9,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { editFinal } from './edit-final.mjs';
 import { clipFile, FILES, finalName, isMain, readJson } from './lib.mjs';
 import { dialogue } from './check.mjs';
+import { syncClip } from './caption-sync.mjs';
 
 export function probe(path) {
   const run = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], { encoding: 'utf8', windowsHide: true });
@@ -61,12 +63,18 @@ const stamp = s => {
   return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)},${p(ms % 1000, 3)}`;
 };
 
-// 컷 대사를 실제 클립 길이에 맞춘 SRT로 만든다(대사 글자 수 비율로 나눈 근사 시각).
-export function subtitles(cuts, durations) {
+// 컷 대사를 SRT로 만든다. spoken[i]가 있으면 그 클립의 실제 말소리 시각을 쓰고,
+// 없으면 실제 클립 길이에 맞춘 근사 시각(대사 글자 수 비율)을 쓴다.
+export function subtitles(cuts, durations, spoken = []) {
   let at = 0, n = 0;
   const out = [];
   cuts.forEach((c, i) => {
     const d = durations[i];
+    if (spoken[i]) {
+      dialogue(c).forEach((l, j) => out.push(`${++n}\n${stamp(at + spoken[i][j][0])} --> ${stamp(at + spoken[i][j][1])}\n${l.대사}\n`));
+      at += d;
+      return;
+    }
     // 대사가 여러 줄이면 글자 수 비율로 클립 길이를 나눈다.
     const lines = dialogue(c), start = at + Math.min(0.3, d * 0.1), span = d - Math.min(0.3, d * 0.1) - Math.min(0.2, d * 0.05);
     const total = lines.reduce((t, l) => t + l.대사.length, 0);
@@ -97,7 +105,8 @@ export function joinProject(dir, { captions = true } = {}) {
   const plain = join(dir, '합본-자막전.mp4');
   rmSync(plain, { force: true });
   const durations = joinClips(plain, inputs);
-  const srt = subtitles(cuts, durations);
+  const spoken = captions ? cuts.map((c, i) => speechTimes(c, inputs[i], durations[i])) : [];
+  const srt = subtitles(cuts, durations, spoken);
   const temp = mkdtempSync(join(dir, '.final-'));
   let name;
   try {
@@ -112,7 +121,25 @@ export function joinProject(dir, { captions = true } = {}) {
     renameSync(rendered, final);
   } finally { rmSync(temp, { recursive: true, force: true }); }
   const total = durations.reduce((a, b) => a + b, 0);
-  return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 중앙 자막' : ''}). 자막 전 합본: 합본-자막전.mp4`;
+  return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 중앙 자막' : ''}). 자막 전 합본: 합본-자막전.mp4`
+    + (captions && srt ? syncNote(cuts, spoken) : '');
+}
+
+// 한 컷의 대사 줄을 클립의 실제 말소리 시각에 맞춘다. 콘티 숏 구간(대사시각)은 줄을 찾을 범위로만 쓴다.
+function speechTimes(cut, clip, duration) {
+  const lines = dialogue(cut).map(l => l.대사);
+  if (!lines.length) return null;
+  const k = cut.초 > 0 ? duration / cut.초 : 1;
+  const windows = Array.isArray(cut.대사시각) && cut.대사시각.length === lines.length ? cut.대사시각.map(([s, e]) => [s * k, e * k]) : [];
+  try { return syncClip(clip, lines, duration, windows); } catch { return null; }
+}
+
+function syncNote(cuts, spoken) {
+  const talking = cuts.map((c, i) => dialogue(c).length ? i : -1).filter(i => i >= 0);
+  const guessed = talking.filter(i => !spoken[i]).map(i => cuts[i].번호);
+  if (!guessed.length) return ' 자막 싱크: 대사 컷 모두 실제 말소리 기준.';
+  return ` 자막 싱크: 대사 컷 ${talking.length}개 중 ${talking.length - guessed.length}개는 실제 말소리 기준, `
+    + `컷 ${guessed.join(',')}은 말소리를 찾지 못해 콘티 기준 추정 시각입니다. 이 컷의 자막 시각을 재생해 확인하세요.`;
 }
 
 if (isMain(import.meta.url)) try {
