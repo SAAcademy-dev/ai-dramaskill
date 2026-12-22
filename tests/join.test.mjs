@@ -23,7 +23,7 @@ test('완성본 이름에는 한국 날짜와 대본 첫 제목을 쓴다', t =>
   assert.equal(finalName(dir, new Date('2026-12-20T15:00:00Z')), '261221_팀장 이게 제 권리예요.mp4');
 });
 
-test('작품 폴더 합본: 콘티 순서, 중앙 자막, 자막 전 합본 보관', { skip: !hasFfmpeg && 'ffmpeg 없음' }, t => {
+test('작품 폴더 합본: 콘티 순서, 66% 높이 자막, 자막 전 합본 보관', { skip: !hasFfmpeg && 'ffmpeg 없음' }, t => {
   const dir = sampleWork(t, ['컷입력.json', '대본.md']);
   writeFileSync(join(dir, '대본.md'), '# 내일은 휴가입니다\n');
   const data = JSON.parse(readFileSync(join(dir, '컷입력.json'), 'utf8'));

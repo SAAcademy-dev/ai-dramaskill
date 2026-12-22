@@ -1,5 +1,5 @@
 // 컷 MP4를 콘티 순서대로 합본한다. 작품 폴더를 주면 컷입력.json 순서로 clips/NN.mp4를 합치고
-// 화면 중앙 대화 자막을 넣어 YYMMDD_제목.mp4를 만든다(자막 전 합본은 합본-자막전.mp4로 보관).
+// 화면 높이 66%에 고정한 대화 자막을 넣어 YYMMDD_제목.mp4를 만든다(자막 전 합본은 합본-자막전.mp4로 보관).
 // 자막 시각은 클립마다 실제 말소리 구간에 맞추고, 말소리를 찾지 못한 클립만 콘티 기준으로 추정한다.
 // 사용법: node join-clips.mjs <작품 폴더> [--자막없음]
 //        node join-clips.mjs <결과.mp4> <01.mp4> [02.mp4 ...]
@@ -121,7 +121,7 @@ export function joinProject(dir, { captions = true } = {}) {
     renameSync(rendered, final);
   } finally { rmSync(temp, { recursive: true, force: true }); }
   const total = durations.reduce((a, b) => a + b, 0);
-  return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 중앙 자막' : ''}). 자막 전 합본: 합본-자막전.mp4`
+  return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 자막 높이 66%' : ''}). 자막 전 합본: 합본-자막전.mp4`
     + (captions && srt ? syncNote(cuts, spoken) : '');
 }
 

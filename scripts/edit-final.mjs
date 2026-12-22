@@ -1,10 +1,13 @@
 // 합본 후반 편집: 자막 입히기, 전체 음량 조절, 허락된 배경음악 섞기.
 // 사용법: node edit-final.mjs <원본.mp4> <새파일.mp4> [--subtitles 자막.srt|.ass] [--gain dB] [--music 음원 dB]
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, linkSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { probe } from './join-clips.mjs';
 import { isMain } from './lib.mjs';
+
+// 대화 자막 줄의 세로 중심 위치(화면 위에서부터 비율). 모든 자막을 이 높이에 고정한다.
+export const CAPTION_Y = 0.66;
 
 const FONT = process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR';
 
@@ -16,10 +19,17 @@ export function editFinal(input, output, { subtitles, gain, music } = {}) {
     const vf = [];
     if (subtitles) {
       const ext = extname(subtitles).toLowerCase();
-      const name = 'captions' + (ext === '.ass' || ext === '.ssa' ? ext : '.srt');
-      copyFileSync(subtitles, join(dir, name)); // 한글·공백 경로 문제를 피하려고 고정 이름으로 복사해 상대 경로로 넘긴다.
-      // 정렬 10 = 화면 중앙(기존 키트 수업 기준).
-      vf.push(`subtitles=${name}:force_style='Alignment=10,FontName=${FONT},FontSize=14,Outline=2,Shadow=0'`);
+      // 한글·공백 경로 문제를 피하려고 고정 이름으로 작업 폴더에 두고 상대 경로로 넘긴다.
+      if (ext === '.ass' || ext === '.ssa') {
+        copyFileSync(subtitles, join(dir, 'captions' + ext));
+        vf.push(`subtitles=captions${ext}`);
+      } else {
+        // SRT는 영상 크기 기준 ASS로 바꿔 모든 줄을 화면 높이 66% 지점에 고정한다.
+        const rotation = video.side_data_list?.find(d => Number.isFinite(d.rotation))?.rotation ?? 0;
+        const [w, h] = Math.abs(rotation) % 180 === 90 ? [video.height, video.width] : [video.width, video.height];
+        writeFileSync(join(dir, 'captions.ass'), srtToAss(readFileSync(subtitles, 'utf8'), w, h));
+        vf.push('subtitles=captions.ass');
+      }
     }
     const inputs = ['-i', resolve(input)];
     const audioFilters = [];
@@ -43,6 +53,32 @@ export function editFinal(input, output, { subtitles, gain, music } = {}) {
     probe(temp);
     linkSync(temp, resolve(output));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+const assTime = t => {
+  const cs = Math.max(0, Math.round(t * 100));
+  return `${Math.floor(cs / 360000)}:${String(Math.floor(cs / 6000) % 60).padStart(2, '0')}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+};
+
+// SRT 자막을 영상 크기(width×height) 기준 ASS로 바꾼다. 줄 중심을 가로 가운데, 세로 CAPTION_Y에 고정하고
+// 글자 크기와 외곽선은 기존 기준(높이 288 기준 14·2)을 화면 높이에 비례해 유지한다.
+export function srtToAss(srt, width, height) {
+  const seconds = s => { const [h, m, rest] = s.split(':'); return Number(h) * 3600 + Number(m) * 60 + Number(rest.replace(',', '.')); };
+  const x = Math.round(width / 2), y = Math.round(height * CAPTION_Y);
+  const size = Math.round(height * 14 / 288), outline = Math.max(1, Math.round(height * 2 / 288)), side = Math.round(width * 0.05);
+  const events = srt.replace(/\r/g, '').split(/\n\s*\n/).flatMap(block => {
+    const lines = block.trim().split('\n');
+    const at = lines.findIndex(l => l.includes('-->'));
+    if (at < 0) return [];
+    const [from, to] = lines[at].split('-->').map(t => seconds(t.trim().split(/\s/)[0]));
+    const text = lines.slice(at + 1).join('\\N').replace(/[{}]/g, '');
+    return text ? [`Dialogue: 0,${assTime(from)},${assTime(to)},Default,,0,0,0,,{\\an5\\pos(${x},${y})}${text}`] : [];
+  });
+  return ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${width}`, `PlayResY: ${height}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
+    '[V4+ Styles]',
+    'Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
+    `Style: Default,${FONT},${size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,${outline},0,5,${side},${side},0,1`, '',
+    '[Events]', 'Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text', ...events, ''].join('\n');
 }
 
 if (isMain(import.meta.url)) try {
