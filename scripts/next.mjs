@@ -6,6 +6,7 @@ import { checkFile, checkPlan } from './check.mjs';
 import { clipFile, FILES, finalName, finalTitle, isMain, pad, readJson, readText } from './lib.mjs';
 import { current, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
 import { analyzed, isDirectVideo, referenceUrl, REFERENCE_MODES, VIDEO_EXT } from './reference.mjs';
+import { suspects } from './review.mjs';
 import { readSource } from './source-input.mjs';
 
 export const LIMIT = 300;
@@ -167,8 +168,9 @@ export function decide(dir) {
       ready = name;
     }
   }
-  if (!ready) return say('합본', 2, `멈추지 말고 \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`로 컷을 순서대로 합쳐 완성본을 만드세요.`);
-  return say('완료', 2, `작품 폴더의 ${ready}를 전달하고 사용 크레딧(\`record.mjs 사용\`)을 보고하세요. 바꾸고 싶은 컷이 있으면 \`record.mjs 재생성 <컷>\` 뒤 다시 실행합니다.`);
+  if (!ready) return say('합본', 2, `멈추지 말고 \`review.mjs <작품 폴더>\`(대사 검수) → \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`(합본) → \`finish.mjs <작품 폴더>\`(음량)를 차례로 실행하세요. 검수나 음량이 건너뛰거나 실패해도 합본은 계속합니다.`);
+  const odd = suspects(dir);
+  return say('완료', 2, `작품 폴더의 ${ready}를 전달하고 사용 크레딧(\`record.mjs 사용\`)을 보고하세요.${odd.length ? ` 들어 볼 컷 ${odd.join(',')}의 대본과 들린 말(검수.json)도 보여 주세요.` : ''} 바꾸고 싶은 컷이 있으면 \`record.mjs 재생성 <컷>\` 뒤 다시 실행합니다.`);
 }
 
 export function format(step) {

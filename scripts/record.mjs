@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fetchTo } from './higgsfield-media.mjs';
 import { clipFile, FILES, fileHash, isMain, pad, readJson, saveJson } from './lib.mjs';
 
-export const DEFAULTS = { 화질: '480p', 비율: '9:16', 영상모델: 'seedance_2_5_flash', 자막: true, 화풍: '실사풍', 길이: 60 };
+export const DEFAULTS = { 화질: '480p', 비율: '9:16', 영상모델: 'seedance_2_5_flash', 자막: true, 화풍: '실사풍', 길이: 90 };
 import { REFERENCE_MODES } from './reference.mjs';
 
 const HELP = `명령: 설정 키=값… | 생성한도 <크레딧> | 접수 <키>=<견적>… | 작업 <키>=<job_id>… |

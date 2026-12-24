@@ -9,7 +9,7 @@ import { isMain } from './lib.mjs';
 // 대화 자막 줄의 세로 중심 위치(화면 위에서부터 비율). 모든 자막을 이 높이에 고정한다.
 export const CAPTION_Y = 0.66;
 
-const FONT = process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR';
+export const FONT = process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR';
 
 export function editFinal(input, output, { subtitles, gain, music } = {}) {
   if (existsSync(output)) throw new Error('출력 파일이 이미 있습니다. 새 파일명을 지정하세요.');

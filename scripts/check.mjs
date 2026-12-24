@@ -287,7 +287,7 @@ export function checkFile(dir, kind) {
   const face = progress.참고?.방식 === '얼굴만';
   const refCuts = face ? readJson(join(dir, FILES.레퍼런스), { 컷: [] }).컷.length : 0;
   const 원본유지 = progress.참고?.방식 === '원본 유지';
-  const target = face || 원본유지 ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 60;
+  const target = face || 원본유지 ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 90;
   if (kind === '콘티') {
     result = checkBoard(readText(file), refCuts, target, { 원본유지 });
     if (!result.errors.length) writeBoardView(dir, result.cuts);
