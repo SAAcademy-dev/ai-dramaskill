@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fetchTo } from './higgsfield-media.mjs';
 import { clipFile, FILES, fileHash, isMain, pad, readJson, saveJson } from './lib.mjs';
 
-export const DEFAULTS = { 화질: '480p', 비율: '9:16', 영상모델: 'seedance_2_5_flash', 자막: true, 화풍: '실사풍', 길이: 90 };
+export const DEFAULTS = { 화질: '480p', 비율: '9:16', 영상모델: 'seedance_2_5_flash', 자막: true, 확대: true, 화풍: '실사풍', 길이: 90 };
 import { REFERENCE_MODES } from './reference.mjs';
 
 const HELP = `명령: 설정 키=값… | 생성한도 <크레딧> | 접수 <키>=<견적>… | 작업 <키>=<job_id>… |
@@ -171,7 +171,7 @@ export async function run(dir, command, args) {
       for (const pair of args) {
         const [k, v] = pair.split('=');
         if (!(k in DEFAULTS) || v === undefined) throw new Error('설정 키: ' + Object.keys(DEFAULTS).join(', '));
-        p.설정[k] = k === '자막' ? /^(예|켜기|on|true|1)$/i.test(v) : k === '길이' ? Number(v) : v;
+        p.설정[k] = ['자막', '확대'].includes(k) ? /^(예|켜기|on|true|1)$/i.test(v) : k === '길이' ? Number(v) : v;
       }
       saveProgress(dir, p);
       return JSON.stringify(p.설정);

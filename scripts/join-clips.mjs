@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { editFinal } from './edit-final.mjs';
-import { clipFile, FILES, finalName, isMain, readJson } from './lib.mjs';
+import { clipFile, FILES, finalName, isMain, readJson, saveJson } from './lib.mjs';
 import { dialogue } from './check.mjs';
 import { syncClip } from './caption-sync.mjs';
 
@@ -105,14 +105,14 @@ export function joinProject(dir, { captions = true } = {}) {
   const plain = join(dir, '합본-자막전.mp4');
   rmSync(plain, { force: true });
   const durations = joinClips(plain, inputs);
-  const spoken = captions ? cuts.map((c, i) => speechTimes(c, inputs[i], durations[i])) : [];
+  const spoken = cuts.map((c, i) => speechTimes(c, inputs[i], durations[i]));
   const srt = subtitles(cuts, durations, spoken);
   const temp = mkdtempSync(join(dir, '.final-'));
   let name;
   try {
     const rendered = join(temp, '완성본.mp4');
+    writeFileSync(join(dir, '자막.srt'), srt); // 자막을 끈 작품도 화면 확대가 대사 시각을 쓴다.
     if (captions && srt) {
-      writeFileSync(join(dir, '자막.srt'), srt);
       editFinal(plain, rendered, { subtitles: join(dir, '자막.srt') });
     } else linkSync(plain, rendered);
     name = finalName(dir);
@@ -120,6 +120,10 @@ export function joinProject(dir, { captions = true } = {}) {
     if (existsSync(final)) linkSync(final, join(dir, `final-이전-${basename(temp).slice('.final-'.length)}.mp4`));
     renameSync(rendered, final);
   } finally { rmSync(temp, { recursive: true, force: true }); }
+  // 다음 단계(zoom.mjs)에서 화면 확대를 넣는다. 원본 유지 작품은 원본 편집을 지킨다.
+  const p = readJson(join(dir, FILES.진행), {});
+  const zoom = p.설정?.확대 !== false && !['원본 유지', '얼굴만'].includes(p.참고?.방식);
+  saveJson(join(dir, '확대.json'), { 상태: zoom ? '대기' : '건너뜀' });
   const total = durations.reduce((a, b) => a + b, 0);
   return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 자막 높이 66%' : ''}). 자막 전 합본: 합본-자막전.mp4`
     + (captions && srt ? syncNote(cuts, spoken) : '');

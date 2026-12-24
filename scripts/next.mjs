@@ -169,6 +169,7 @@ export function decide(dir) {
     }
   }
   if (!ready) return say('합본', 2, `멈추지 말고 \`review.mjs <작품 폴더>\`(대사 검수) → \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`(합본) → \`finish.mjs <작품 폴더>\`(음량)를 차례로 실행하세요. 검수나 음량이 건너뛰거나 실패해도 합본은 계속합니다.`);
+  if (readJson(join(dir, '확대.json'), {}).상태 === '대기') return say('화면 확대', 2, '`zoom.mjs <작품 폴더> 시트`를 실행하고 나온 모음을 한 번 보세요. 칸마다 말하는 사람 얼굴 위치를 `zoom.mjs <작품 폴더> 얼굴 1=0.35,0.30 2=없음`처럼 적은 뒤 `finish.mjs <작품 폴더>`(음량)를 실행하세요. 묻지 말고 진행하세요.');
   const odd = suspects(dir);
   return say('완료', 2, `작품 폴더의 ${ready}를 전달하고 사용 크레딧(\`record.mjs 사용\`)을 보고하세요.${odd.length ? ` 들어 볼 컷 ${odd.join(',')}의 대본과 들린 말(검수.json)도 보여 주세요.` : ''} 바꾸고 싶은 컷이 있으면 \`record.mjs 재생성 <컷>\` 뒤 다시 실행합니다.`);
 }

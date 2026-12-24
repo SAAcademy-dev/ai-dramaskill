@@ -11,12 +11,12 @@ export const CAPTION_Y = 0.66;
 
 export const FONT = process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR';
 
-export function editFinal(input, output, { subtitles, gain, music } = {}) {
+export function editFinal(input, output, { subtitles, gain, music, zoom } = {}) {
   if (existsSync(output)) throw new Error('출력 파일이 이미 있습니다. 새 파일명을 지정하세요.');
   const { duration, video, audio } = probe(input);
   const dir = mkdtempSync(join(dirname(resolve(output)), '.edit-'));
   try {
-    const vf = [];
+    const vf = zoom ? [zoom] : []; // 확대는 자막보다 먼저 넣어 자막 크기와 높이를 지킨다.
     if (subtitles) {
       const ext = extname(subtitles).toLowerCase();
       // 한글·공백 경로 문제를 피하려고 고정 이름으로 작업 폴더에 두고 상대 경로로 넘긴다.

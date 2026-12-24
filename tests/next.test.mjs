@@ -83,7 +83,12 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   const delivery = completed.할일.match(/\d{6}_제 권리거든요\.mp4/)[0];
   assert.equal(readFileSync(join(dir, delivery), 'utf8'), 'x');
   assert.equal(decide(dir).할일, completed.할일);
-  assert.equal(new Set(seen).size, 14);
+  // 합본이 화면 확대를 대기로 남기면 완료 전에 한 번 거친다.
+  writeFileSync(join(dir, '확대.json'), JSON.stringify({ 상태: '대기' }));
+  assert.match(step('화면 확대').할일, /zoom\.mjs.*시트.*얼굴.*finish\.mjs/);
+  writeFileSync(join(dir, '확대.json'), JSON.stringify({ 상태: '완료' }));
+  step('완료');
+  assert.equal(new Set(seen).size, 15);
 });
 
 test('소재 입력은 기획안 선택 → 이야기판 승인 → 대본 순서로 간다', async t => {
