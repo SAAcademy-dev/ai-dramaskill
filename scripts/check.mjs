@@ -28,7 +28,7 @@ export function dialogue(c) {
   const lines = c.대사.split(SEP), who = (c.화자 ?? '').split(SEP);
   return lines.map((대사, i) => ({ 화자: who.length === lines.length ? who[i] : who[0], 대사 }));
 }
-// 영상 모델(Seedance 2.5 Flash) 길이 범위. 벗어난 컷은 컷입력에서 이 범위로 맞춘다.
+// 영상 모델(Seedance 2.6 Flash) 길이 범위. 벗어난 컷은 컷입력에서 이 범위로 맞춘다.
 export const MIN_SEC = 4, MAX_SEC = 30;
 export const clampSec = n => Math.min(MAX_SEC, Math.max(MIN_SEC, n));
 // 클립(컷) 수: 15초에 하나 안팎(1분이면 4개), 많아야 10초에 하나(1분이면 6개).

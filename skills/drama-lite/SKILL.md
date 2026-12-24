@@ -14,7 +14,7 @@ description: 대본·아이디어로 숏드라마를 만들거나 이어서 만�
 ## 사용자 단계
 | 수업 | 사용자 문장 | 할 일 · 멈춤 |
 |---|---|---|
-| 0 | Higgsfield 연결됐는지 확인해 줘 | `balance`와 `models_explore`(action get, `seedance_2_5_flash`) 결과. 실패하면 `/mcp`에서 `plugin:ai-drama-kit:higgsfield` 로그인 안내 |
+| 0 | Higgsfield 연결됐는지 확인해 줘 | `balance`와 `models_explore`(action get, `seedance_2_6_flash`) 결과. 실패하면 `/mcp`에서 `plugin:ai-drama-kit:higgsfield` 로그인 안내 |
 | 1 | 첨부한 대본으로 숏드라마 만들어 줘 | 소재나 아이디어는 기획안 선택과 이야기판 승인을 거칩니다. 작가→감독→구현을 끝내면 `check.mjs <작품> 요약`을 실행하고 사진·영상 비용과 잔액을 그 요청 안에서 확인합니다. 제작 요약, `콘티-보기.md` 링크, 총 예상 크레딧을 함께 보여 주고 생성 승인만 요청합니다. |
 | 2 | `<합계>크레딧 생성 승인` | `record.mjs 생성한도 <크레딧>`에 승인 금액을 한 번 기록합니다. 기준 사진·영상 생성·수신·합본을 `YYMMDD_제목.mp4`까지 이어갑니다. 완성 단계에 표시된 파일을 연결합니다. |
 
@@ -33,7 +33,7 @@ description: 대본·아이디어로 숏드라마를 만들거나 이어서 만�
 ## 돈이 드는 일
 - 승인은 작업 전체(사진+영상)에 한 번, 크레딧 한도는 “생성 한도” 하나다. 사용자가 숫자로 승인한 것만 `record.mjs 생성한도 <크레딧>`으로 적는다. 다 쓰면 next.mjs가 추가 승인을 묻게 한다.
 - 제출 전 `record.mjs 접수 <키>=<견적>…`(여러 컷 한 번에)이 통과해야 제출한다. 거부되면 제출하지 않는다. 작업 ID는 제출 직후 `record.mjs 작업 <키>=<id>…`. 응답이 끊기면 다시 보내지 말고 생성 이력부터 확인한다.
-- 기본 Seedance 2.5 Flash, 480p, 9:16. 사용자 지정이 우선(`record.mjs 설정 영상모델=<id> 화질=720p 비율=16:9 길이=90`).
+- 기본 Seedance 2.6 Flash, 720p, 9:16. 이 모델에는 480p가 없다. 크레딧을 아끼려면 `record.mjs 설정 영상모델=seedance_2_5_flash 화질=480p`. 사용자 지정이 우선(`record.mjs 설정 영상모델=<id> 화질=1080p 비율=16:9 길이=90`). 이미 만들던 작품은 `진행.json`의 설정을 그대로 쓴다.
 - 견적·제출·수신 절차: [references/higgsfield.md](references/higgsfield.md). Higgsfield 화면을 브라우저로 조작하지 않는다.
 
 ## 컨텍스트 아끼기

@@ -2,7 +2,11 @@
 
 플러그인 `.mcp.json`의 `higgsfield` 서버 도구를 쓴다. 도구가 없거나 인증 오류면 사용자에게 `/mcp`에서 `plugin:ai-drama-kit:higgsfield` 로그인을 안내하고 기다린다. 브라우저로 Higgsfield 화면을 조작하지 않는다.
 
-## 확인된 사실 (2026-12, seedance_2_5_flash)
+## 확인된 사실 (2026-12)
+- 기본 모델 `seedance_2_6_flash`: 720p · 1080p(480p 없음), 4~30초, 음성 포함, 참조 사진 10장까지. 공식 페이지로 확인했고 MCP 인자는 아직 확인 전이다. 첫 견적 전에 `models_explore`(action `get`)로 mode와 참조 role을 확인한다. 이 모델을 찾을 수 없으면 제출하지 말고 `seedance_2_5_flash` 480p로 바꿀지 사용자에게 묻는다.
+- 웹 표시 견적: 5초·720p 정가 15크레딧, 할인가 7.5크레딧(2027-01-03까지 안내). MCP에는 할인이 적용되지 않을 수 있으니 `estimate_video_cost` 값만 쓴다.
+
+아래는 seedance_2_5_flash로 확인한 내용이다.
 - 인자: `mode`(t2v · omni_reference · video_edit · video_extension), `duration` 4~30초 정수, `resolution` 480p · 720p, `generate_audio`(기본 true, 대사 음성이 영상과 함께 나온다), `aspect_ratio` `9:16`.
 - 참조 사진이 있는 컷: mode `omni_reference`, 사진 role `image_references`(10장까지).
 - 이어받기 컷: `images/이어받기/NN.png`를 role `start_image`로 넣는다(mode `omni_reference`).
