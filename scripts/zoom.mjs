@@ -1,4 +1,4 @@
-// 화면 확대: 합본을 3~5초 구간으로 나누고, 말하는 사람 얼굴 쪽으로 확대해 덜 지루하게 한다. 크레딧은 들지 않는다.
+// 화면 확대: 합본을 5~8초 구간으로 나누고, 말하는 사람 얼굴 쪽으로 살짝 확대해 덜 지루하게 한다. 크레딧은 들지 않는다.
 // 사용법: node zoom.mjs <작품 폴더> 시트                      얼굴 위치를 찍을 장면 모음과 칸 목록을 만든다
 //        node zoom.mjs <작품 폴더> 얼굴 1=0.35,0.30 2=없음 3=0.5,0.4,약하게   확대를 넣어 완성본을 바꾼다
 //        node zoom.mjs <작품 폴더> 빼기                      확대 없는 완성본으로 되돌린다
@@ -12,9 +12,9 @@ import { probe } from './join-clips.mjs';
 import { clipFile, FILES, finalName, finalTitle, isMain, readJson, saveJson } from './lib.mjs';
 
 export const FPS = 24;
-const MIN = 3 * FPS, MAX = 5 * FPS, TURN = Math.round(1.2 * FPS); // 구간 3~5초. 말하는 사람이 바뀌면 1.2초부터 새 구간.
-const STRONG = 1.25, SOFT = 1.08, IDLE = 1.05, PUSH = 1.03; // 화자 확대, 이미 가까운 얼굴, 대사 없는 구간, 확대 뒤 천천히 더 다가가는 정도
-const GLIDE = 8, HOLD = 8; // 확대되는 데 걸리는 프레임, 장면이 바뀐 뒤 전체 화면을 보여 주는 프레임
+const MIN = 5 * FPS, MAX = 8 * FPS, TURN = Math.round(2.5 * FPS); // 구간 5~8초. 말하는 사람이 바뀌면 2.5초부터 새 구간(짧게 주고받을 때는 화면을 옮기지 않는다).
+const STRONG = 1.12, SOFT = 1.04, IDLE = 1.02, PUSH = 1.01; // 화자 확대, 이미 가까운 얼굴, 대사 없는 구간, 확대 뒤 천천히 더 다가가는 정도
+const GLIDE = 20, HOLD = 8; // 확대되는 데 걸리는 프레임, 장면이 바뀐 뒤 전체 화면을 보여 주는 프레임
 const CELLS = 8; // 모음 한 장의 칸 수
 const PLAIN = '합본-자막전.mp4', STATE = '확대.json';
 
@@ -57,7 +57,7 @@ export function segments(shots, lines, total) {
       }
     }
   }
-  // 같은 화면에서 같은 사람이 이어 말하면 확대와 전체 화면을 번갈아 쓴다. 1.2초보다 짧은 구간은 확대하지 않는다.
+  // 같은 화면에서 같은 사람이 이어 말하면 확대와 전체 화면을 번갈아 쓴다. 2.5초보다 짧은 구간은 확대하지 않는다.
   let prev = null;
   return out.map(s => {
     const again = !s.새화면 && prev?.화자 === s.화자 && prev?.확대;

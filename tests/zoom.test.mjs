@@ -9,16 +9,22 @@ import { hasFfmpeg, makeClip, sampleWork } from './helpers.mjs';
 
 const line = (화자, 시작, 끝) => ({ 화자, 대사: '대사', 시작, 끝 });
 
-test('구간은 화면 전환을 넘지 않고, 5초를 넘지 않으며, 말하는 사람이 바뀌면 나뉜다', () => {
+test('구간은 화면 전환을 넘지 않고, 8초를 넘지 않으며, 말하는 사람이 바뀌면 나뉜다', () => {
   const list = segments([10 * FPS], [line('가', 0, 3), line('나', 3.5, 6), line('가', 11, 19)], 20 * FPS);
   assert.equal(list[0].시작, 0);
   assert.equal(list.at(-1).끝, 20 * FPS);
   list.slice(1).forEach((s, i) => assert.equal(s.시작, list[i].끝));
-  assert.ok(list.every(s => s.끝 - s.시작 <= 5 * FPS));
+  assert.ok(list.every(s => s.끝 - s.시작 <= 8 * FPS));
   assert.ok(list.some(s => s.시작 === 10 * FPS && s.새화면));
   assert.deepEqual(list.slice(0, 2).map(s => [s.화자, s.확대]), [['가', true], ['나', true]]);
   // 같은 화면에서 같은 사람이 이어 말하면 확대와 전체 화면을 번갈아 쓴다.
   assert.deepEqual(list.filter(s => s.시작 >= 10 * FPS).map(s => s.확대), [true, false]);
+});
+
+test('짧게 주고받는 대사에서는 화면을 옮기지 않고, 확대는 1.15배를 넘지 않는다', () => {
+  const list = segments([], [line('가', 0, 1.2), line('나', 1.3, 2.4), line('가', 2.6, 3.8), line('나', 4, 6)], 7 * FPS).map(s => s.확대 ? { ...s, 얼굴: [0.3, 0.3] } : s);
+  assert.ok(list.every(s => s.끝 - s.시작 >= 2.5 * FPS));
+  assert.ok(keyframes(list).every(([, [l, , r]]) => r - l >= 1 / 1.15));
 });
 
 test('보일 영역은 화면을 벗어나지 않고 얼굴을 담는다', () => {
