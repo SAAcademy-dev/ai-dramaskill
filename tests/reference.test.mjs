@@ -68,6 +68,8 @@ test('참고 영상은 세 방식을 안내하고 선택에 필요한 자료만 
   await run(dir, '변경', ['각색', '장소 변경']);
   assert.match(step('참고 영상 대본 작성').할일, /drama-writer.*참고 영상 각색 대본/);
   cpSync(join(fixture, '대본.md'), join(dir, '대본.md'));
+  step('대본 검수');
+  await run(dir, '검수', ['대본']);
   step('콘티 작성');
   cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
   // 각색은 원본 컷 번호·컷 수에 묶이지 않는다.

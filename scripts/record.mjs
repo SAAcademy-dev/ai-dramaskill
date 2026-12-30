@@ -1,21 +1,25 @@
-// 진행.json·접수.json 기록. 유료 제출의 중복을 막고 승인한 생성 한도(사진+영상 합계)를 지킨다.
+// 진행.json·접수.json 기록. 유료 제출의 중복을 막고 사진과 영상을 따로 승인한 한도를 지킨다.
 // 사용법: node record.mjs <작품 폴더> <명령> [값...]  (명령 목록은 아래 HELP)
-import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fetchTo } from './higgsfield-media.mjs';
-import { clipFile, FILES, fileHash, isMain, pad, readJson, saveJson } from './lib.mjs';
+import { clipFile, FILES, fileHash, isMain, pad, readJson, readText, saveJson } from './lib.mjs';
+import { dialogue, parseBoard } from './check.mjs';
 
 export const DEFAULTS = { 화질: '720p', 비율: '9:16', 영상모델: 'seedance_2_6_flash', 자막: true, 확대: true, 화풍: '실사풍', 길이: 90 };
 import { REFERENCE_MODES } from './reference.mjs';
 
-const HELP = `명령: 설정 키=값… | 생성한도 <크레딧> | 접수 <키>=<견적>… | 작업 <키>=<job_id>… |
-완료 <키> <결과 URL|파일> | 실패 <키> [사유] | 재생성 <컷번호> [사유] | 미디어 <파일> [media_id] |
+const HELP = `명령: 설정 키=값… | 사진승인 <크레딧> | 영상승인 <크레딧> | 생성한도 <크레딧>(사진+영상 한 번에) |
+검수 대본 | 수정 '대본=<요청>' '콘티=<요청>' '사진:<id>=<요청>' | 수정완료 <대본|콘티|컷입력> | 화면 <아티팩트 링크> | 접수 <키>=<견적>… | 작업 <키>=<job_id>… |
+완료 <키> <결과 URL|파일> | 실패 <키> [사유] | 재생성 <컷번호|사진:id> [사유] | 미디어 <파일> [media_id] |
 기획 선택 <번호> | 기획 승인 | 기획 수정 <요청> | 변경 <1|2|3|각색|얼굴만> [바꿀 점] | 사용   (키: 컷:N 또는 사진:id)`;
 
-// 생성 한도는 사진·영상을 합친 크레딧 하나다(예전 { 사진, 영상 } 기록은 합쳐 읽는다).
+// 생성 한도는 지금까지 승인한 크레딧 합계다(예전 { 사진, 영상 } 기록은 합쳐 읽는다).
+// 영상승인 표시가 없는 예전 작품은 한도를 승인했으면 영상까지 승인한 것이다.
 export function loadProgress(dir) {
   const p = readJson(join(dir, FILES.진행), null);
   if (p && typeof p.생성한도 === 'object') p.생성한도 = Object.values(p.생성한도 ?? {}).reduce((s, v) => s + (Number(v) || 0), 0);
+  if (p) p.영상승인 ??= p.생성한도 > 0;
   return p;
 }
 export const saveProgress = (dir, p) => saveJson(join(dir, FILES.진행), p);
@@ -23,7 +27,7 @@ export const loadReceipts = dir => readJson(join(dir, FILES.접수), { 기록: [
 const saveReceipts = (dir, r) => saveJson(join(dir, FILES.접수), r);
 
 export function newProgress(title) {
-  return { 제목: title, 설정: { ...DEFAULTS }, 생성한도: 0 };
+  return { 제목: title, 설정: { ...DEFAULTS }, 생성한도: 0, 영상승인: false };
 }
 
 // 키마다 마지막 기록이 현재 상태다.
@@ -55,15 +59,19 @@ export function pairs(args) {
   });
 }
 
-// 사용자가 숫자로 승인한 총 크레딧(사진+영상)을 생성 한도에 더한다. 앞의 사진·영상 말은 무시한다.
+// 사용자가 숫자로 승인한 크레딧을 한도에 더한다. 사진: 사진만, 영상: 영상까지, 전체: 처음부터 끝까지 한 번에.
+// 영상을 처음 승인할 때 쓰고 남은 사진 한도는 버린다. 영상에는 영상으로 승인한 금액만 쓴다.
 export function approve(dir, ...args) {
+  const kind = args.map(String).find(a => ['사진', '영상', '전체'].includes(a)) ?? '전체';
   const credits = args.find(a => a != null && !['사진', '영상', '전체'].includes(String(a)));
   const p = loadProgress(dir);
   const n = Number(String(credits ?? '').replace(/[,\s]|크레딧/g, ''));
   if (!(n > 0)) throw new Error('승인한 크레딧을 숫자로 적으세요.');
+  if (kind === '영상' && !p.영상승인) p.생성한도 = spent(loadReceipts(dir));
   p.생성한도 += n;
+  if (kind !== '사진') p.영상승인 = true;
   saveProgress(dir, p);
-  return `생성 한도 ${p.생성한도}크레딧`;
+  return `생성 한도 ${p.생성한도}크레딧(${p.영상승인 ? '영상까지 승인' : '사진만 승인, 영상은 따로 승인'})`;
 }
 
 // 유료 제출 직전 선점. 여러 키를 한꺼번에 받는다. 같은 키가 접수·제출·완료 상태이거나 합계가 남은 한도를 넘으면 하나도 적지 않는다.
@@ -76,6 +84,7 @@ export function claim(dir, list, credits) {
     return [key, n];
   });
   const p = loadProgress(dir);
+  if (!p.영상승인 && rows.some(([key]) => kindOf(key) === '영상')) throw new Error('영상은 아직 승인받지 않았습니다. 제출하지 말고 사진과 영상 견적을 보여 준 뒤 승인받으세요.');
   const r = loadReceipts(dir);
   const now = current(r);
   for (const [key] of rows) {
@@ -116,6 +125,7 @@ export async function complete(dir, key, source) {
 }
 
 export function regenerate(dir, cut, reason = '') {
+  if (String(cut).startsWith('사진:')) return retake(dir, String(cut), reason);
   const key = `컷:${Number(cut)}`;
   const file = join(dir, clipFile(Number(cut)));
   if (existsSync(file)) {
@@ -125,6 +135,81 @@ export function regenerate(dir, cut, reason = '') {
   const r = loadReceipts(dir);
   if (current(r).get(key)) mark(dir, key, '폐기', { 사유: reason });
   return `컷 ${cut} 재생성 대기(이전 영상은 clips/폐기/에 보관). 남은 생성 한도 안에서 다시 제출합니다.`;
+}
+
+// 기준 사진 다시 만들기: 원본과 영상 참조를 폐기 폴더로 옮긴다.
+function retake(dir, key, reason) {
+  const id = key.slice(3), at = Date.now();
+  if (/[\\/]/.test(id)) throw new Error('사진 이름을 확인하세요: ' + id);
+  if (!existsSync(join(dir, targetOf(key)))) throw new Error(`${key} 사진이 없습니다.`);
+  mkdirSync(join(dir, 'images/폐기'), { recursive: true });
+  for (const folder of ['기준', '영상참조']) {
+    const file = join(dir, `images/${folder}/${id}.png`);
+    if (existsSync(file)) renameSync(file, join(dir, `images/폐기/${id}-${folder}-${at}.png`));
+  }
+  if (current(loadReceipts(dir)).get(key)) mark(dir, key, '폐기', { 사유: reason });
+  return `${key} 재생성 대기(이전 사진은 images/폐기/에 보관). 남은 생성 한도 안에서 다시 만듭니다.`;
+}
+
+// 검수에서 나온 고칠 점을 한꺼번에 적는다. 파일을 버리지 않고 대본 → 콘티 → 컷입력 차례로 필요한 곳만 고친다.
+// 고치기 전 파일은 이전/에 복사해 두어 담당이 무엇이 바뀌었는지 비교한다.
+const REVISE = ['대본', '콘티', '컷입력'];
+export function revise(dir, list) {
+  const wants = list.map(text => {
+    const m = String(text).match(/^(대본|콘티|사진:[^=]+)=([\s\S]*\S)\s*$/);
+    if (!m) throw new Error("수정 '대본=<요청>' '콘티=<요청>' '사진:<id>=<요청>' 형식으로 적으세요: " + text);
+    return [m[1].trim(), m[2].trim()];
+  });
+  if (!wants.length) throw new Error("수정 '대본=<요청>' '콘티=<요청>' '사진:<id>=<요청>'");
+  if (loadReceipts(dir).기록.some(r => kindOf(r.키) === '영상' && !r.미제출)) throw new Error('이미 영상을 제출했습니다. 바꿀 컷은 재생성 <컷번호>로 다시 만드세요.');
+  const ids = readJson(join(dir, FILES.컷입력), { 사진: [] }).사진.map(p => p.id);
+  for (const [key] of wants) if (key.startsWith('사진:') && !ids.includes(key.slice(3))) throw new Error(`${key} 사진이 없습니다. 있는 사진: ${ids.join(', ')}`);
+  const p = loadProgress(dir);
+  const open = p.수정?.남은?.length ? p.수정 : { 요청: {}, 남은: [], 해시: {} }; // 끝나지 않은 요청에는 덧붙인다.
+  for (const [key, text] of wants) open.요청[key] = open.요청[key] ? open.요청[key] + '\n' + text : text;
+  const from = wants.some(([k]) => k === '대본') ? 0 : 1;
+  for (const [i, kind] of REVISE.entries()) {
+    const file = join(dir, FILES[kind]);
+    if (i < from || open.남은.includes(kind) || !existsSync(file)) continue;
+    mkdirSync(join(dir, '이전'), { recursive: true });
+    copyFileSync(file, join(dir, '이전', FILES[kind]));
+    open.남은.push(kind);
+    open.해시[kind] = fileHash(file);
+  }
+  open.남은.sort((a, b) => REVISE.indexOf(a) - REVISE.indexOf(b));
+  p.수정 = open;
+  if (from === 0) p.검수 = { ...p.검수, 대본: false };
+  saveProgress(dir, p);
+  return `고칠 점 ${wants.length}건 기록: ${wants.map(([k]) => k).join(', ')}. next.mjs를 실행하세요.`;
+}
+
+// 담당이 한 파일을 다 고쳤다고 적는다. 직접 요청받은 파일이 그대로면 거부한다.
+export function revised(dir, kind) {
+  const p = loadProgress(dir);
+  if (p.수정?.남은?.[0] !== kind) throw new Error(`지금 고칠 파일은 ${p.수정?.남은?.[0] ?? '없음'}입니다.`);
+  const photos = Object.keys(p.수정.요청).filter(k => k.startsWith('사진:'));
+  const asked = kind === '컷입력' ? photos.length > 0 : p.수정.요청[kind];
+  if (asked && fileHash(join(dir, FILES[kind])) === p.수정.해시[kind]) throw new Error(`${FILES[kind]}가 바뀌지 않았습니다. 요청을 반영한 뒤 다시 적으세요.`);
+  const notes = [`${kind} 수정 완료`];
+  if (kind === '컷입력') {
+    const read = file => new Map(readJson(file, { 사진: [] }).사진.map(x => [x.id, x.프롬프트]));
+    const before = read(join(dir, '이전', FILES.컷입력)), after = read(join(dir, FILES.컷입력));
+    for (const key of photos) if (after.get(key.slice(3)) === before.get(key.slice(3))) throw new Error(`${key}의 프롬프트가 바뀌지 않았습니다.`);
+    // 바뀌거나 빠진 대사의 예전 문장이 영상 지시문에 남으면 배우가 두 번 말한다.
+    const lines = file => existsSync(file) ? (parseBoard(readText(file)) ?? []).flatMap(c => dialogue(c).map(l => l.대사)) : [];
+    const now = new Set(lines(join(dir, FILES.콘티)));
+    const old = lines(join(dir, '이전', FILES.콘티)).filter(l => !now.has(l));
+    for (const c of readJson(join(dir, FILES.컷입력), { 컷: [] }).컷) for (const l of old) if (new RegExp('[“"]' + l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[”"]').test(c.프롬프트 ?? '')) throw new Error(`컷 ${c.번호} 프롬프트에 예전 대사가 남았습니다: ${l}`);
+    for (const key of photos) if (existsSync(join(dir, targetOf(key)))) notes.push(retake(dir, key, p.수정.요청[key]));
+    const cuts = file => new Map(readJson(file, { 컷: [] }).컷.map(c => [c.번호, JSON.stringify([c.프롬프트, c.참조])]));
+    const was = cuts(join(dir, '이전', FILES.컷입력)), is = cuts(join(dir, FILES.컷입력));
+    notes.push(`바뀐 컷: ${[...is].filter(([n, v]) => was.get(n) !== v).map(([n]) => n).join(', ') || '없음'}. 사용자에게 요청한 곳과 다른 컷이 바뀌었으면 함께 알리세요.`);
+    const also = [...after].filter(([id, text]) => before.has(id) && before.get(id) !== text && !photos.includes('사진:' + id) && existsSync(join(dir, targetOf('사진:' + id)))).map(([id]) => id);
+    if (also.length) notes.push(`요청하지 않은 사진 프롬프트도 바뀌었습니다: ${also.join(', ')}. 이미 만든 사진은 그대로 둡니다. 다시 만들지 사용자에게 물으세요.`);
+  }
+  p.수정.남은.shift();
+  saveProgress(dir, p);
+  return notes.join('\n');
 }
 
 // 같은 바이트의 파일은 이미 올린 media_id를 다시 쓴다.
@@ -177,6 +262,17 @@ export async function run(dir, command, args) {
       return JSON.stringify(p.설정);
     }
     case '생성한도': case '승인': return approve(dir, ...args);
+    case '사진승인': return approve(dir, '사진', ...args);
+    case '영상승인': return approve(dir, '영상', ...args);
+    case '수정': return revise(dir, args);
+    case '수정완료': return revised(dir, args[0]);
+    case '검수': case '화면': {
+      const p = loadProgress(dir);
+      if (command === '검수') { if (args[0] !== '대본') throw new Error('검수 대본'); p.검수 = { ...p.검수, 대본: true }; }
+      else { if (!args[0]) throw new Error('화면 <아티팩트 링크>'); p.화면 = args[0]; }
+      saveProgress(dir, p);
+      return command === '검수' ? '대본 검수 완료' : `검수 화면 ${p.화면}`;
+    }
     case '접수': return claim(dir, pairs(args));
     case '작업': {
       const list = pairs(args);

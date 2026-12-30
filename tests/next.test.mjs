@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { writePage } from '../scripts/page.mjs';
 import { decide, format, init, LIMIT } from '../scripts/next.mjs';
-import { approve, claim, complete, run } from '../scripts/record.mjs';
+import { claim, complete, run } from '../scripts/record.mjs';
 import { fixture, tempDir } from './helpers.mjs';
 
 const later = (file, seconds) => { const t = new Date(Date.now() + seconds * 1000); utimesSync(file, t, t); };
@@ -31,15 +32,14 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   writeFileSync(join(dir, '콘티.md'), readFileSync(join(fixture, '콘티.md'), 'utf8').replace(/(\| 4 \| 1 \| 4 \| 8 \|.*)아니오 \|/, '$1예 |'));
   assert.match(step('컷입력 작성').할일, /drama-builder/);
   cpSync(join(fixture, '컷입력.json'), join(dir, '컷입력.json'));
-  const approval = step('생성 승인');
+  const approval = step('사진 승인');
   assert.equal(approval.수업, 1);
-  assert.equal(approval.사용자, '<합계>크레딧 생성 승인');
-  assert.match(approval.할일, /컷 4개\(65초\).*비용·잔액을 바로 확인/);
-  assert.match(format(approval), /콘티-보기\.md/);
+  assert.equal(approval.사용자, '<사진 금액>크레딧 사진 승인');
+  assert.match(approval.할일, /page\.mjs.*사진 6장 비용, 영상 4컷\(65초\).*사진승인/);
   assert.doesNotMatch(format(approval), /비용 견적 보여 줘/);
-  assert.equal(decide(dir).단계, '생성 승인');
+  assert.equal(decide(dir).단계, '사진 승인');
   assert.throws(() => claim(dir, '사진:한서아', 2), /남은 생성 한도 0/);
-  approve(dir, 30);
+  await run(dir, '사진승인', ['15']);
   const pictures = step('기준 사진');
   assert.equal(pictures.수업, 2);
   assert.equal(pictures.사용자, undefined);
@@ -54,7 +54,14 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.match(step('기준 사진').할일, /명품가방/);
   writeFileSync(join(dir, 'images/영상참조/명품가방.png'), 'x');
 
-  // 승인 한 번으로 독립 컷을 모두 한꺼번에 제출한다. 이어받기 컷(4)은 앞 컷 결과를 기다린다.
+  // 사진 승인만으로는 영상을 제출할 수 없다. 남은 사진 한도는 영상으로 넘어가지 않는다.
+  const video = step('영상 승인');
+  assert.equal(video.수업, 2);
+  assert.equal(video.사용자, '<영상 금액>크레딧 영상 승인');
+  assert.throws(() => claim(dir, '컷:1', 1), /영상은 아직 승인받지 않았습니다/);
+  await run(dir, '영상승인', ['20']);
+
+  // 영상 승인 한 번으로 독립 컷을 모두 한꺼번에 제출한다. 이어받기 컷(4)은 앞 컷 결과를 기다린다.
   assert.match(step('컷 생성').할일, /제출할 컷 1,2,3\. 한꺼번에/);
   assert.throws(() => claim(dir, [1, 2, 3].map(n => [`컷:${n}`, 10])), /남은 생성 한도 20/);
   assert.match(step('컷 생성').할일, /제출할 컷 1,2,3/);
@@ -69,7 +76,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   mkdirSync(join(dir, 'images/이어받기'), { recursive: true });
   writeFileSync(join(dir, 'images/이어받기/04.png'), 'x');
   step('생성 한도 추가');
-  approve(dir, 10);
+  await run(dir, '영상승인', ['10']);
   assert.match(step('컷 생성').할일, /제출할 컷 4\./);
   claim(dir, '컷:4', 10); await run(dir, '작업', ['컷:4', 'job-4']);
   await complete(dir, '컷:4', join(dir, 'clip.mp4'));
@@ -88,7 +95,7 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   assert.match(step('화면 확대').할일, /zoom\.mjs.*시트.*얼굴.*finish\.mjs/);
   writeFileSync(join(dir, '확대.json'), JSON.stringify({ 상태: '완료' }));
   step('완료');
-  assert.equal(new Set(seen).size, 15);
+  assert.equal(new Set(seen).size, 16);
 });
 
 test('소재 입력은 기획안 선택 → 이야기판 승인 → 대본 순서로 간다', async t => {
@@ -114,7 +121,67 @@ test('소재 입력은 기획안 선택 → 이야기판 승인 → 대본 순�
   await run(dir, '기획', ['승인']);
   assert.match(step('대본 작성').할일, /할 일: 대본/);
   cpSync(join(fixture, '대본.md'), join(dir, '대본.md'));
-  step('콘티 작성');
+  // 새로 쓴 대본은 콘티 전에 검수한다. 고치면 바뀐 대본을 다시 보여 준다.
+  assert.equal(step('대본 검수').사용자, '대본 좋아, 콘티 만들어 줘');
+  await run(dir, '수정', ['대본=마지막 대사를 세게', '콘티=컷 4: 뒷모습으로']);
+  assert.match(step('대본 수정').할일, /drama-writer.*할 일: 대본 수정.*수정완료 대본/);
+  await assert.rejects(run(dir, '수정완료', ['대본']), /바뀌지 않았습니다/);
+  writeFileSync(join(dir, '대본.md'), readFileSync(join(dir, '대본.md'), 'utf8').replace('제 권리거든요.', '제 권리입니다.'));
+  await run(dir, '수정완료', ['대본']);
+  step('대본 검수');
+  await run(dir, '검수', ['대본']);
+  // 콘티가 없을 때 받은 컷 요청도 잃지 않는다.
+  assert.match(step('콘티 작성').할일, /수정\.요청\.콘티도 반영/);
+  cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
+  cpSync(join(fixture, '컷입력.json'), join(dir, '컷입력.json'));
+  step('사진 승인');
+  // 여러 고칠 점은 대본 → 콘티 → 컷입력 차례로 한 번에 처리하고, 대본 검수에서 다시 멈추지 않는다.
+  const edit = (f, a, b) => { const t = readFileSync(join(dir, f), 'utf8'); assert.ok(t.includes(a)); writeFileSync(join(dir, f), t.replaceAll(a, b)); };
+  await assert.rejects(run(dir, '수정', ['사진:없음=남색으로']), /있는 사진: 한서아/);
+  await run(dir, '수정', ['대본=장면 2: 말투', '콘티=컷 2: 돌아보며', '사진:한서아=남색 옷']);
+  step('대본 수정');
+  edit('대본.md', '저 피곤해서 먼저 갈게요.', '저 먼저 갈게요.');
+  await run(dir, '수정완료', ['대본']);
+  assert.match(step('콘티 수정').할일, /drama-director/);
+  await assert.rejects(run(dir, '수정완료', ['컷입력']), /지금 고칠 파일은 콘티/);
+  edit('콘티.md', '저 피곤해서 먼저 갈게요.', '저 먼저 갈게요.');
+  edit('콘티.md', '| 3 | 1 | 3 | 3 |', '| 3 | 1 | 3 | 15 |');
+  const p = JSON.parse(readFileSync(join(dir, '진행.json'), 'utf8'));
+  writeFileSync(join(dir, '진행.json'), JSON.stringify({ ...p, 설정: { ...p.설정, 길이: 60 } })); // 77초 > 75초
+  await run(dir, '수정완료', ['콘티']);
+  assert.match(step('컷입력 수정').할일, /drama-builder/);
+  assert.match(readFileSync(join(dir, '이전/콘티.md'), 'utf8'), /저 피곤해서/);
+  await assert.rejects(run(dir, '수정완료', ['컷입력']), /프롬프트가 바뀌지|바뀌지 않았습니다/);
+  edit('컷입력.json', '베이지 니트 원피스', '남색 니트 원피스');
+  await assert.rejects(run(dir, '수정완료', ['컷입력']), /컷 2 프롬프트에 예전 대사가 남았습니다/);
+  edit('컷입력.json', '저 피곤해서 먼저 갈게요.', '저 먼저 갈게요.');
+  assert.equal(readFileSync(writePage(dir).files[0], 'utf8').match(/이번에 고침/g).length, 3); // 장면 2, 컷 2, 컷 3
+  mkdirSync(join(dir, 'images/기준'), { recursive: true });
+  mkdirSync(join(dir, 'images/영상참조'), { recursive: true });
+  for (const id of ['한서아', '박팀장', '사장', '사무실', '회의실', '명품가방']) for (const f of ['기준', '영상참조']) writeFileSync(join(dir, `images/${f}/${id}.png`), 'x');
+  await run(dir, '사진승인', ['10']);
+  assert.match(await run(dir, '수정완료', ['컷입력']), /사진:한서아 재생성 대기[\s\S]*바뀐 컷: 2\./);
+  assert.match(step('기준 사진').할일, /기준 사진 한서아"/);
+});
+
+test('끝까지 한 번에 승인하거나 예전에 승인한 작품은 영상 승인에서 멈추지 않는다', async t => {
+  for (const old of [false, true]) {
+    const dir = join(tempDir(t), '한번에');
+    init(dir, join(fixture, '대본.md'));
+    for (const f of ['대본.md', '콘티.md', '컷입력.json']) cpSync(join(fixture, f), join(dir, f));
+    await run(dir, '생성한도', ['150']);
+    if (old) {
+      const p = JSON.parse(readFileSync(join(dir, '진행.json'), 'utf8'));
+      delete p.영상승인;
+      writeFileSync(join(dir, '진행.json'), JSON.stringify(p));
+    }
+    mkdirSync(join(dir, 'images/영상참조'), { recursive: true });
+    for (const id of ['한서아', '박팀장', '사장', '사무실', '회의실', '명품가방']) writeFileSync(join(dir, `images/영상참조/${id}.png`), 'x');
+    assert.equal(decide(dir).단계, '컷 생성');
+    claim(dir, '컷:1', 10);
+    await run(dir, '작업', ['컷:1=job-1']);
+    await assert.rejects(run(dir, '수정', ['콘티=짧게']), /이미 영상을 제출/);
+  }
 });
 
 test('확정 대본 흐름에는 기획 확인이 나타나지 않는다', t => {

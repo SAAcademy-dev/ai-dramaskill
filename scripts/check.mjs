@@ -1,6 +1,6 @@
 // 담당 결과 파일 검사: 대본.md, 콘티.md, 컷입력.json. 기계적으로 고칠 수 있는 것은 고쳐서 저장한다.
 // 사용법: node check.mjs <작품 폴더> [대본|콘티|컷입력|요약]
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { FILES, isMain, readJson, readText, saveJson } from './lib.mjs';
 
@@ -134,7 +134,7 @@ export function lineTimes(cut) {
 }
 const clean = v => (v ?? '').replace(/^[-–—]$/, '').replace(/^["“](.*)["”]$/, '$1').trim();
 
-export function checkBoard(text, refCuts = 0, target = 0, { 원본유지 = false } = {}) {
+export function checkBoard(text, refCuts = 0, target = 0, { 원본유지 = false, 수정 = false } = {}) {
   const errors = [];
   for (const section of ['인물', '장소', '컷']) if (!new RegExp(`^## ${section}`, 'm').test(text)) errors.push(`\`## ${section}\` 절이 필요합니다.`);
   const cuts = parseBoard(text);
@@ -165,7 +165,8 @@ export function checkBoard(text, refCuts = 0, target = 0, { 원본유지 = false
     if (refCuts && !(Number.isInteger(c.원본컷) && c.원본컷 >= 1 && c.원본컷 <= refCuts)) errors.push(`컷 ${c.번호}: 원본컷 칸에 참고 영상 컷 번호(1~${refCuts})를 적으세요.`);
   });
   const total = cuts.reduce((s, c) => s + (c.초 || 0), 0);
-  if (target && total > target * 1.25) errors.push(`총 ${total}초가 목표 ${target}초보다 깁니다(${Math.floor(target * 1.25)}초까지). 같은 감정의 반응·이동 숏을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
+  // 사용자가 고쳐 달라고 한 콘티는 길이 때문에 다른 컷을 줄이지 않는다. 영상 비용은 승인 때 다시 견적한다.
+  if (target && !수정 && total > target * 1.25) errors.push(`총 ${total}초가 목표 ${target}초보다 깁니다(${Math.floor(target * 1.25)}초까지). 같은 감정의 반응·이동 숏을 빼거나 합쳐 ${target}초 안팎으로 줄이세요(대사는 유지).`);
   if (target && !refCuts && !원본유지 && cuts.length > cutLimit(target)) errors.push(`컷이 ${cuts.length}개입니다. ${target}초면 ${cutGoal(target)}개 안팎(${cutLimit(target)}개 이하)으로, 같은 장면의 숏을 한 컷(10~20초)에 묶으세요.`);
   const shots = cuts.reduce((s, c) => s + c.숏.length, 0);
   return { errors, cuts, summary: `컷 ${cuts.length}개(숏 ${shots}개), 합계 ${total}초` };
@@ -289,7 +290,7 @@ export function checkFile(dir, kind) {
   const 원본유지 = progress.참고?.방식 === '원본 유지';
   const target = face || 원본유지 ? Math.round(readJson(join(dir, FILES.레퍼런스), { 길이: 0 }).길이) : progress.설정?.길이 ?? 90;
   if (kind === '콘티') {
-    result = checkBoard(readText(file), refCuts, target, { 원본유지 });
+    result = checkBoard(readText(file), refCuts, target, { 원본유지, 수정: !!(progress.수정?.요청?.콘티 || progress.수정?.요청?.대본) });
     if (!result.errors.length) writeBoardView(dir, result.cuts);
   }
   if (kind === '컷입력') {
@@ -304,6 +305,7 @@ export function checkFile(dir, kind) {
 
 function report(dir, kind, result) {
   if (result.errors.length) writeFileSync(join(dir, FILES.검사), `${FILES[kind]} 검사 오류 ${result.errors.length}건\n` + result.errors.map(e => '- ' + e).join('\n') + '\n');
+  else if (existsSync(join(dir, FILES.검사)) && readText(join(dir, FILES.검사)).startsWith(FILES[kind])) rmSync(join(dir, FILES.검사)); // 통과하면 옛 오류를 남기지 않는다.
   return result;
 }
 

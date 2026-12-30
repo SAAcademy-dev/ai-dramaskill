@@ -28,9 +28,10 @@ next('대본 후');
 cpSync(join(fixture, '콘티.md'), join(dir, '콘티.md'));
 next('콘티 후');
 cpSync(join(fixture, '컷입력.json'), join(dir, '컷입력.json'));
-next('비용 자동 계산과 생성 승인');
-console.log(node('record.mjs', dir, '생성한도', '45'));
-next('생성 승인 후');
+next('사진 승인');
+console.log(node('page.mjs', dir));
+console.log(node('record.mjs', dir, '사진승인', '6'));
+next('사진 승인 후');
 // 이미지 담당 대신: 3칸 시트 1장 + 단일 사진 5장, 영상 참조 만들기
 mkdirSync(join(dir, 'images/기준'), { recursive: true });
 const sheet = solidPng(300, 200, undefined, (x, y) => x === 200 || x === 201 || (x > 201 && y === 100) ? [255, 255, 255] : [(x * 7) % 255, (y * 5) % 255, 90]);
@@ -42,7 +43,10 @@ for (const id of ids) {
   await complete(dir, `사진:${id}`, join(dir, 'x.png'));
   console.log(node('reference-image.mjs', dir, 'panel', `images/기준/${id}.png`));
 }
-next('기준 사진 후');
+next('영상 승인');
+console.log(node('page.mjs', dir));
+console.log(node('record.mjs', dir, '영상승인', '32'));
+next('영상 승인 후');
 // 긴 클립 4개(숏 2~4개씩)는 앞 컷이 필요 없어 모두 한꺼번에 제출한다.
 const all = [1, 2, 3, 4];
 claim(dir, all.map(n => [`컷:${n}`, 8]));

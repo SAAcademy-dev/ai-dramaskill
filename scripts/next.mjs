@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, statSync, w
 import { basename, join, resolve } from 'node:path';
 import { checkFile, checkPlan } from './check.mjs';
 import { clipFile, FILES, finalName, finalTitle, isMain, pad, readJson, readText } from './lib.mjs';
-import { current, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
+import { current, kindOf, loadProgress, loadReceipts, newProgress, saveProgress, spent, stateOf } from './record.mjs';
 import { analyzed, isDirectVideo, referenceUrl, REFERENCE_MODES, VIDEO_EXT } from './reference.mjs';
 import { suspects } from './review.mjs';
 import { readSource } from './source-input.mjs';
@@ -62,6 +62,12 @@ export function newWork(workDir, source) {
 }
 
 const agent = (name, extra = '') => `${name} 에이전트를 한 번 호출하세요. 프롬프트: "작품 폴더: <절대 경로>, 플러그인 폴더: <절대 경로>${extra}"`;
+const PAGE = '`page.mjs <작품 폴더>`를 실행해 SKILL.md 「검수 화면」대로 아티팩트로 보여 주세요.';
+// 새로 쓰거나 고친 대본은 콘티 전에 사용자가 본다. 받은 확정 대본과 이미 끝까지 승인한 작품은 멈추지 않는다.
+function needsScriptReview(dir, p) {
+  if (p.영상승인 || p.검수?.대본 || existsSync(join(dir, FILES.콘티))) return false;
+  return !!p.참고 || p.수정?.요청?.대본 || readJson(join(dir, FILES.기획), {}).원문종류 === '소재';
+}
 const say = (단계, 수업, 할일, 사용자) => ({ 단계, 수업, 할일, 사용자 });
 
 // 단계 판단. 파일과 진행.json만 보고 결정하므로 같은 상태에서는 항상 같은 답을 낸다.
@@ -111,9 +117,11 @@ export function decide(dir) {
   }
   const crew = [['대본', 'drama-writer'], ['콘티', 'drama-director'], ['컷입력', 'drama-builder']];
   for (const [kind, name] of crew) {
-    if (!existsSync(join(dir, FILES[kind]))) return say(`${kind} 작성`, 1, agent(name));
+    if (!existsSync(join(dir, FILES[kind]))) return say(`${kind} 작성`, 1, agent(name, kind === '콘티' && p.수정?.요청?.콘티 ? ', 할 일: 콘티 작성(진행.json의 수정.요청.콘티도 반영)' : ''));
+    if (p.수정?.남은?.[0] === kind) return say(`${kind} 수정`, 1, agent(name, `, 할 일: ${kind} 수정`) + ` 끝나면 \`record.mjs 수정완료 ${kind}\`.`);
     const r = checkFile(dir, kind);
     if (r.errors.length) return say(`${kind} 검사`, 1, `${FILES[kind]} 오류 ${r.errors.length}건(검사결과.txt). ${name}를 한 번 더 호출해 검사결과.txt의 항목만 고치게 하세요.`);
+    if (kind === '대본' && needsScriptReview(dir, p)) return say('대본 검수', 1, `${PAGE} 승인하면 \`record.mjs 검수 대본\`, 고칠 점을 말하면 \`record.mjs 수정 '대본=<요청>'\`.`, '대본 좋아, 콘티 만들어 줘');
   }
   const input = readJson(join(dir, FILES.컷입력));
   const receipts = loadReceipts(dir);
@@ -122,34 +130,35 @@ export function decide(dir) {
   const st = key => stateOf(now.get(key));
   const left = p.생성한도 - spent(receipts);
 
-  // 준비가 끝나면 비용을 바로 계산하고 생성 승인만 받는다.
-  if (!p.생성한도) {
-    const seconds = cuts.reduce((s, c) => s + c.초, 0);
-    return say('생성 승인', 1, `check.mjs <작품 폴더> 요약을 실행하고 references/higgsfield.md 「생성 승인에 표시할 비용」을 따르세요. 사진 최대 ${input.사진.length}장과 컷 ${cuts.length}개(${seconds}초) 중 남은 항목의 비용·잔액을 바로 확인하세요. 제작 요약과 총액, 콘티-보기.md 링크를 한 답변에 보여 주고 생성 승인만 요청하세요. 승인 금액은 record.mjs 생성한도에 기록하세요.`, '<합계>크레딧 생성 승인');
-  }
+  // 준비가 끝나면 사진만 먼저 승인받는다. 영상은 사진을 본 뒤 따로 승인받는다.
+  const seconds = cuts.reduce((s, c) => s + c.초, 0);
+  if (!p.생성한도) return say('사진 승인', 1, `${PAGE} check.mjs 요약과 references/higgsfield.md 「승인에 표시할 비용」대로 사진 ${input.사진.length}장 비용, 영상 ${cuts.length}컷(${seconds}초) 예상 비용, 잔액을 보여 주고 사진만 승인받아 \`record.mjs 사진승인 <크레딧>\`.`, '<사진 금액>크레딧 사진 승인');
   const unclear = [...now.values()].find(r => stateOf(r) === '접수');
-  if (unclear) return say('접수 확인', 2, `${unclear.키}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출을 확인해 \`record.mjs 작업 ${unclear.키}=<id>\` 또는 \`record.mjs 실패 ${unclear.키}\`. 확인 전에는 다시 제출하지 마세요.`);
-  const more = (what, n) => say('생성 한도 추가', 2, `생성 한도 ${p.생성한도}크레딧 중 ${spent(receipts)}크레딧을 썼고 ${what} ${n}개가 남았습니다. 남은 견적과 balance를 보여 주고 한도를 늘릴지 물어 \`record.mjs 생성한도 <추가 크레딧>\`.`, '<금액>크레딧 추가 승인, 이어서 만들어 줘');
+  if (unclear) return say('접수 확인', kindOf(unclear.키) === '사진' ? 2 : 3, `${unclear.키}는 접수 후 작업 ID가 없습니다. 생성 이력에서 실제 제출을 확인해 \`record.mjs 작업 ${unclear.키}=<id>\` 또는 \`record.mjs 실패 ${unclear.키}\`. 확인 전에는 다시 제출하지 마세요.`);
+  const more = (what, n) => say('생성 한도 추가', what === '사진' ? 2 : 3, `생성 한도 ${p.생성한도}크레딧 중 ${spent(receipts)}크레딧을 썼고 ${what} ${n}개가 남았습니다. 남은 견적과 balance를 보여 주고 한도를 늘릴지 물어 \`record.mjs ${what === '사진' ? '사진' : '영상'}승인 <추가 크레딧>\`.`, `<금액>크레딧 ${what === '사진' ? '사진' : '영상'} 추가 승인`);
 
-  // 2단계 · 기준 사진 → 컷 생성 → 합본
+  // 2단계 · 기준 사진 → 영상 승인
   const missing = input.사진.filter(s => !existsSync(join(dir, `images/영상참조/${s.id}.png`))).map(s => s.id);
   if (missing.length) {
     const busy = missing.some(id => st('사진:' + id) === '제출');
     if (!busy && left <= 0) return more('사진', missing.length);
     return say('기준 사진', 2, agent('drama-image', `, 할 일: 기준 사진 ${missing.join(',')}`));
   }
+  if (!p.영상승인) return say('영상 승인', 2, `${PAGE} 영상 ${cuts.length}컷(${seconds}초) 비용을 다시 견적해 잔액과 함께 보여 주고 승인받아 \`record.mjs 영상승인 <크레딧>\`. 고칠 점은 \`record.mjs 수정 '사진:<id>=<요청>'\`.`, '<영상 금액>크레딧 영상 승인');
+
+  // 3단계 · 컷 생성 → 합본
   const has = n => existsSync(join(dir, clipFile(n)));
   const todo = cuts.filter(c => !has(c.번호));
   if (todo.length) {
     const ready = c => !c.이어받기 || (has(c.번호 - 1) && existsSync(join(dir, `images/이어받기/${pad(c.번호)}.png`)));
     const frame = todo.find(c => c.이어받기 && has(c.번호 - 1) && !ready(c) && st('컷:' + c.번호) !== '제출');
-    if (frame) return say('이어받기 프레임', 2, `\`reference-image.mjs <작품 폴더> lastframe ${clipFile(frame.번호 - 1)} ${pad(frame.번호)}\`로 컷 ${frame.번호}의 시작 프레임을 만드세요.`);
+    if (frame) return say('이어받기 프레임', 3, `\`reference-image.mjs <작품 폴더> lastframe ${clipFile(frame.번호 - 1)} ${pad(frame.번호)}\`로 컷 ${frame.번호}의 시작 프레임을 만드세요.`);
     const submit = todo.filter(c => st('컷:' + c.번호) !== '제출' && ready(c)).map(c => c.번호);
     if (submit.length && left <= 0) return more('컷', submit.length);
-    if (submit.length) return say('컷 생성', 2, `제출할 컷 ${submit.join(',')}. 한꺼번에 제출합니다: references/higgsfield.md 「컷 제출」대로 참조 업로드 → \`record.mjs 접수 컷:1=<견적> 컷:2=<견적>\` 한 번 → generate_video_batch → 작업 ID를 바로 \`record.mjs 작업 컷:1=<id> 컷:2=<id>\`. 묻지 말고 진행하세요.`);
+    if (submit.length) return say('컷 생성', 3, `제출할 컷 ${submit.join(',')}. 한꺼번에 제출합니다: references/higgsfield.md 「컷 제출」대로 참조 업로드 → \`record.mjs 접수 컷:1=<견적> 컷:2=<견적>\` 한 번 → generate_video_batch → 작업 ID를 바로 \`record.mjs 작업 컷:1=<id> 컷:2=<id>\`. 묻지 말고 진행하세요.`);
     const waiting = todo.filter(c => st('컷:' + c.번호) === '제출').map(c => c.번호);
-    if (waiting.length) return say('컷 수신', 2, `jobs_wait로 컷 ${waiting.join(',')} 결과를 함께 기다리고 완료된 컷마다 \`record.mjs 완료 컷:N <결과 URL>\`. 실패 컷은 \`record.mjs 실패 컷:N <상태>\` 뒤 다시 제출합니다.`);
-    return say('컷 대기', 2, `컷 ${todo.map(c => c.번호).join(',')}는 앞 컷 결과를 기다립니다. 앞 컷 수신을 먼저 처리하세요.`);
+    if (waiting.length) return say('컷 수신', 3, `jobs_wait로 컷 ${waiting.join(',')} 결과를 함께 기다리고 완료된 컷마다 \`record.mjs 완료 컷:N <결과 URL>\`. 실패 컷은 \`record.mjs 실패 컷:N <상태>\` 뒤 다시 제출합니다.`);
+    return say('컷 대기', 3, `컷 ${todo.map(c => c.번호).join(',')}는 앞 컷 결과를 기다립니다. 앞 컷 수신을 먼저 처리하세요.`);
   }
 
   const suffix = '_' + finalTitle(dir) + '.mp4';
@@ -168,10 +177,10 @@ export function decide(dir) {
       ready = name;
     }
   }
-  if (!ready) return say('합본', 2, `멈추지 말고 \`review.mjs <작품 폴더>\`(대사 검수) → \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`(합본) → \`finish.mjs <작품 폴더>\`(음량)를 차례로 실행하세요. 검수나 음량이 건너뛰거나 실패해도 합본은 계속합니다.`);
-  if (readJson(join(dir, '확대.json'), {}).상태 === '대기') return say('화면 확대', 2, '`zoom.mjs <작품 폴더> 시트`를 실행하고 나온 모음을 한 번 보세요. 칸마다 말하는 사람 얼굴 위치를 `zoom.mjs <작품 폴더> 얼굴 1=0.35,0.30 2=없음`처럼 적은 뒤 `finish.mjs <작품 폴더>`(음량)를 실행하세요. 묻지 말고 진행하세요.');
+  if (!ready) return say('합본', 3, `멈추지 말고 \`review.mjs <작품 폴더>\`(대사 검수) → \`join-clips.mjs <작품 폴더>${p.설정.자막 ? '' : ' --자막없음'}\`(합본) → \`finish.mjs <작품 폴더>\`(음량)를 차례로 실행하세요. 검수나 음량이 건너뛰거나 실패해도 합본은 계속합니다.`);
+  if (readJson(join(dir, '확대.json'), {}).상태 === '대기') return say('화면 확대', 3, '`zoom.mjs <작품 폴더> 시트`를 실행하고 나온 모음을 한 번 보세요. 칸마다 말하는 사람 얼굴 위치를 `zoom.mjs <작품 폴더> 얼굴 1=0.35,0.30 2=없음`처럼 적은 뒤 `finish.mjs <작품 폴더>`(음량)를 실행하세요. 묻지 말고 진행하세요.');
   const odd = suspects(dir);
-  return say('완료', 2, `작품 폴더의 ${ready}를 전달하고 사용 크레딧(\`record.mjs 사용\`)을 보고하세요.${odd.length ? ` 들어 볼 컷 ${odd.join(',')}의 대본과 들린 말(검수.json)도 보여 주세요.` : ''} 바꾸고 싶은 컷이 있으면 \`record.mjs 재생성 <컷>\` 뒤 다시 실행합니다.`);
+  return say('완료', 3, `작품 폴더의 ${ready}를 전달하고 사용 크레딧(\`record.mjs 사용\`)을 보고하세요.${odd.length ? ` 들어 볼 컷 ${odd.join(',')}의 대본과 들린 말(검수.json)도 보여 주세요.` : ''} 바꾸고 싶은 컷이 있으면 \`record.mjs 재생성 <컷>\` 뒤 다시 실행합니다.`);
 }
 
 export function format(step) {
