@@ -1,9 +1,10 @@
-// 검수 화면: 대본·콘티·기준 사진을 한 페이지로 모아 <작품 폴더>/검수화면/index.html을 만든다. 아티팩트로 게시해 사용자가 검수한다.
-// 사용법: node page.mjs <작품 폴더> [--한파일]   또는   node page.mjs <drama-script 대본.md>
+// 검수 화면: 영상 초안·대본·콘티·기준 사진을 한 페이지로 모아 <작품 폴더>/검수화면/index.html을 만든다. 아티팩트로 게시해 사용자가 검수한다.
+// 사용법: node page.mjs <작품 폴더> [--한파일] [--초안없음]   또는   node page.mjs <drama-script 대본.md>
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { dialogue, parseBoard } from './check.mjs';
+import { currentDraft, describe, makeDraft } from './draft.mjs';
 import { FILES, finalTitle, isMain, readJson, readText, sha256 } from './lib.mjs';
 import { parseScripts } from './script-check.mjs';
 
@@ -40,20 +41,21 @@ ${script.장면.map((s, i) => `<article><h3>${esc(/^장면/.test(s.이름) ? s.�
 // 콘티.md의 `## 인물`·`## 장소`·`## 소품` 목록
 const notes = (text, name) => (text.split(new RegExp(`^## ${name}.*$`, 'm'))[1] ?? '').split(/^## /m)[0].split('\n').filter(l => /^- /.test(l)).map(l => l.slice(2).trim());
 
-function boardHtml(text, scenes, refs, pictures, before) {
+function boardHtml(text, scenes, refs, pictures, before, draft) {
+  const shotOf = (c, s) => draft?.숏.find(d => d.컷 === c.번호 && d.숏 === s.숏);
   const old = before && new Set((parseBoard(before) ?? []).map(c => JSON.stringify(c)));
   const cuts = parseBoard(text) ?? [];
   const total = cuts.reduce((s, c) => s + c.초, 0);
   const cast = ['인물', '장소', '소품'].map(k => [k, notes(text, k)]).filter(([, l]) => l.length);
-  return `<section id="board"><h2>콘티</h2><p class="sum">컷 ${cuts.length}개, 총 ${total}초</p>
+  return `<section id="board"${draft ? ' class="with-draft"' : ''}>${draft ? `<div class="draft"><video id="draft" controls playsinline preload="metadata" src="${draft.주소}"></video><p class="sum">크레딧 없이 만든 영상 초안입니다. 흐름, 대사, 길이만 확인하세요. 목소리와 움직임은 임시입니다.</p></div>` : ''}<div><h2>${draft ? '영상 초안과 콘티' : '콘티'}</h2><p class="sum">컷 ${cuts.length}개, 총 ${total}초${draft ? '. 그림을 누르면 그 부분부터 재생합니다.' : ''}</p>
 <nav class="reel" aria-label="컷 길이">${cuts.map(c => `<a href="#cut-${c.번호}" style="flex-grow:${c.초}"><b>${c.번호}</b><span>${c.초}초</span></a>`).join('')}</nav>
 ${cuts.map(c => {
-    const photos = (refs.get(c.번호) ?? []).filter(id => pictures.has(id));
+    const photos = draft ? [] : (refs.get(c.번호) ?? []).filter(id => pictures.has(id));
     const scene = scenes[Number(c.장면) - 1]?.이름 ?? (c.장면 ? `장면 ${c.장면}` : '');
     return `<article id="cut-${c.번호}" class="cut"><h3>컷 ${c.번호} <small>${esc(scene)} · ${c.초}초${c.이어받기 ? ' · 앞 컷에서 이어짐' : ''}</small>${old && !old.has(JSON.stringify(c)) ? ' ' + changed : ''}</h3>
-${photos.length ? `<div class="refs">${photos.map(id => `<img src="${pictures.get(id)}" alt="${esc(id)}">`).join('')}</div>` : ''}<ol>${c.숏.map(s => `<li><div class="frame"><b>${esc(s.구도)}</b><span>${s.시작}–${s.끝}초</span></div><div><p class="act">${esc(s.동작)}</p>${dialogue(s).map(lineHtml).join('')}</div></li>`).join('')}</ol>${memo(`컷 ${c.번호}`, c)}</article>`;
+${photos.length ? `<div class="refs">${photos.map(id => `<img src="${pictures.get(id)}" alt="${esc(id)}">`).join('')}</div>` : ''}<ol>${c.숏.map(s => { const d = shotOf(c, s); return `<li>${d ? `<button type="button" class="shot" data-a="${d.시작}" data-b="${d.끝}" aria-label="컷 ${c.번호} 숏 ${s.숏}부터 재생"><img src="${d.주소}" alt=""><b>${esc(s.구도)}</b><span>${s.시작}–${s.끝}초</span></button>` : `<div class="frame"><b>${esc(s.구도)}</b><span>${s.시작}–${s.끝}초</span></div>`}<div><p class="act">${esc(s.동작)}</p>${dialogue(s).map(lineHtml).join('')}</div></li>`; }).join('')}</ol>${memo(`컷 ${c.번호}`, c)}</article>`;
   }).join('\n')}
-${cast.length ? `<div class="cast">${cast.map(([k, l]) => `<div><h3>${k}</h3><ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}</section>`;
+${cast.length ? `<div class="cast">${cast.map(([k, l]) => `<div><h3>${k}</h3><ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</div>` : ''}</div></section>`;
 }
 
 const photoHtml = (photos, pictures) => `<section id="photos"><h2>기준 사진</h2><p class="sum">이 얼굴과 장소로 영상을 만듭니다.</p><div class="grid">${photos.filter(p => pictures.has(p.id)).map(p =>
@@ -75,7 +77,10 @@ ol{list-style:none;margin:0;padding:0}ol li{display:grid;grid-template-columns:1
 .cast{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:24px;border-top:2px solid var(--ink);padding-top:18px}.cast ul{margin:0;padding-left:18px}
 .memo{display:grid;gap:4px;max-width:68ch;margin-top:12px}.memo span{font-size:14px;color:var(--dim)}textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--dim);border-radius:4px;padding:9px 11px;min-height:44px;resize:vertical;field-sizing:content}textarea.on{background:var(--pen)}:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 .bar{position:fixed;inset:auto 0 0;background:var(--ink);color:var(--bg);display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px max(5vw,16px)}button{font:inherit;font-weight:700;background:var(--red);color:#fff;border:0;border-radius:4px;min-height:44px;padding:8px 18px;flex:none}button:disabled{opacity:.45}#out{position:fixed;inset:auto 16px 80px;width:auto;min-height:140px}#out[hidden]{display:none}
-@media(max-width:600px){ol li{grid-template-columns:minmax(0,1fr);gap:8px}.frame{min-height:0;flex-direction:row}.say{grid-template-columns:4.2em minmax(0,1fr)}.reel span{display:none}}`;
+.with-draft{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:36px}.draft{position:sticky;top:60px;align-self:start}.draft video{display:block;width:100%;aspect-ratio:9/16;max-height:calc(100vh - 220px);background:#000;border-radius:6px}.draft .sum{font-size:14px;margin:8px 0 0}
+.shot{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-self:start;text-align:left;background:var(--frame);color:inherit;font-weight:400;font-size:14px;padding:6px;border:2px solid transparent}.shot img{grid-column:1/-1;width:100%;border-radius:3px}.shot span{color:var(--dim)}.shot.on{border-color:var(--red)}
+@media(max-width:800px){.with-draft{grid-template-columns:minmax(0,1fr);gap:16px}.draft{top:45px;z-index:1;background:var(--bg);padding-bottom:8px}.draft video{height:40vh;object-fit:contain}.draft .sum{display:none}.with-draft .cut{scroll-margin-top:calc(40vh + 60px)}}
+@media(max-width:600px){ol li{grid-template-columns:minmax(0,1fr);gap:8px}.frame{min-height:0;flex-direction:row}.shot{width:150px}.say{grid-template-columns:4.2em minmax(0,1fr)}.reel span{display:none}}`;
 
 // 메모는 보는 사람의 브라우저에만 남는다. 모아서 복사한 글을 사용자가 채팅에 붙여 넣는다.
 const JS = `{const all=[...document.querySelectorAll('.memo textarea')],KEY='drama-memo:'+document.title,info=document.getElementById('info'),copy=document.getElementById('copy'),out=document.getElementById('out');
@@ -84,7 +89,10 @@ const filled=()=>all.filter(t=>t.value.trim());
 const draw=()=>{const n=filled().length;all.forEach(t=>t.classList.toggle('on',!!t.value.trim()));info.textContent=n?'고칠 점 '+n+'개를 적었습니다.':'고칠 곳이 있으면 해당 칸에 적으세요.';copy.disabled=!n};
 all.forEach(t=>{if(typeof saved[t.id]==='string')t.value=saved[t.id];t.addEventListener('input',()=>{out.hidden=true;try{localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(filled().map(t=>[t.id,t.value]))))}catch{}draw()})});
 copy.addEventListener('click',async()=>{const text='검수 의견입니다. 아래대로 고쳐 줘.\\n'+filled().map(t=>'- '+t.dataset.name+': '+t.value.trim()).join('\\n');
-try{await navigator.clipboard.writeText(text);info.textContent='복사했습니다. Claude 채팅에 붙여 넣으세요.'}catch{out.value=text;out.hidden=false;out.focus();out.select();info.textContent='아래 글을 직접 복사해 채팅에 붙여 넣으세요.'}});draw()}`;
+try{await navigator.clipboard.writeText(text);info.textContent='복사했습니다. Claude 채팅에 붙여 넣으세요.'}catch{out.value=text;out.hidden=false;out.focus();out.select();info.textContent='아래 글을 직접 복사해 채팅에 붙여 넣으세요.'}});draw();
+const film=document.getElementById('draft'),shots=[...document.querySelectorAll('.shot')];
+if(film){shots.forEach(s=>s.addEventListener('click',()=>{film.currentTime=+s.dataset.a+.02;film.play().catch(()=>{})}));
+film.addEventListener('timeupdate',()=>shots.forEach(s=>s.classList.toggle('on',film.currentTime>=+s.dataset.a&&film.currentTime<+s.dataset.b)))}}`;
 
 export function pageHtml(title, intro, sections) {
   const nav = sections.map(s => [s.match(/id="(\w+)"/)[1], s.match(/<h2>(.+?)<\/h2>/)[1]]);
@@ -124,13 +132,17 @@ export function writePage(dir, { inline = false } = {}) {
   const old = name => asked && existsSync(join(dir, '이전', name)) ? readText(join(dir, '이전', name)) : null;
   const oldScript = asked?.대본 && old(FILES.대본);
   const sections = [scriptHtml(script, oldScript && scriptScenes(oldScript))];
+  // 콘티가 바뀐 뒤의 옛 초안은 보여 주지 않는다.
+  const out = join(dir, PAGE_DIR), found = currentDraft(dir, out);
+  const address = (name, type) => inline ? `data:${type};base64,` + readFileSync(join(out, name)).toString('base64') : name;
+  const draft = found && { ...found, 주소: address('draft.mp4', 'video/mp4'), 숏: found.숏.map(s => ({ ...s, 주소: address(s.그림, 'image/jpeg') })) };
   // 지금 검수할 것을 맨 위에 둔다: 사진 → 콘티 → 대본.
-  if (existsSync(join(dir, FILES.콘티))) sections.unshift(boardHtml(readText(join(dir, FILES.콘티)), script.장면, new Map(input.컷.map(c => [c.번호, c.참조 ?? []])), pictures, old(FILES.콘티)));
+  if (existsSync(join(dir, FILES.콘티))) sections.unshift(boardHtml(readText(join(dir, FILES.콘티)), script.장면, new Map(input.컷.map(c => [c.번호, c.참조 ?? []])), pictures, old(FILES.콘티), draft));
   if (pictures.size) sections.unshift(photoHtml(input.사진, pictures));
   const intro = pictures.size ? '사진이 마음에 들면 영상 제작을 승인해 주세요.' : sections.length > 1 ? '대본과 콘티가 괜찮으면 사진 제작을 승인해 주세요.' : '대본이 괜찮으면 채팅에서 알려 주세요. 이어서 콘티를 만듭니다.';
   const file = join(dir, PAGE_DIR, 'index.html');
   writeFileSync(file, pageHtml(finalTitle(dir), intro, sections));
-  return { files: [file, ...(inline ? [] : [...pictures.values()].map(n => join(dir, PAGE_DIR, n)))], link: readJson(join(dir, FILES.진행), {}).화면 };
+  return { files: [file, ...(inline ? [] : [...pictures.values(), ...(found ? ['draft.mp4', ...found.숏.map(s => s.그림)] : [])].map(n => join(out, n)))], link: readJson(join(dir, FILES.진행), {}).화면 };
 }
 
 // drama-script가 쓴 대본(.md) 하나. 옆의 검수화면/<파일 이름>/index.html에 만든다.
@@ -156,6 +168,11 @@ if (isMain(import.meta.url)) try {
   const target = args.find(a => !a.startsWith('--'));
   if (!target) throw new Error('사용법: node page.mjs <작품 폴더 | 대본.md> [--한파일]');
   const path = resolve(target);
+  // 초안은 도움 자료다. 만들지 못해도 검수 화면은 그대로 만든다.
+  let note = '';
+  if (!statSync(path).isFile() && !args.includes('--초안없음') && existsSync(join(path, FILES.콘티))) {
+    try { note = describe(await makeDraft(path, join(path, PAGE_DIR))) + '\n'; } catch (e) { note = `영상 초안 건너뜀: ${e.message}\n`; }
+  }
   const r = statSync(path).isFile() ? writeScriptPage(path) : writePage(path, { inline });
-  console.log(`검수 화면:\n${r.files.join('\n')}\n${r.link ? `게시한 아티팩트: ${r.link} (새로 만들지 말고 이 아티팩트를 갱신하세요)` : '아직 게시하지 않았습니다.'}`);
+  console.log(`${note}검수 화면:\n${r.files.join('\n')}\n${r.link ? `게시한 아티팩트: ${r.link} (새로 만들지 말고 이 아티팩트를 갱신하세요)` : '아직 게시하지 않았습니다.'}`);
 } catch (error) { console.error(error.message); process.exitCode = 1; }
