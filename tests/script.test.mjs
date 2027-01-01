@@ -8,7 +8,7 @@ import { finish, gains } from '../scripts/finish.mjs';
 import { joinProject, probe } from '../scripts/join-clips.mjs';
 import { decide } from '../scripts/next.mjs';
 import { compare, findExtras, heardWords, review, segmentsOf, suspects, toWords, trimmedTime, trims, undo } from '../scripts/review.mjs';
-import { checkScript, parseScripts, pickGenre } from '../scripts/script-check.mjs';
+import { alike, checkScript, parseScripts, pickGenre } from '../scripts/script-check.mjs';
 import { startScript } from '../scripts/script-start.mjs';
 import { hasFfmpeg, makeClip, sampleWork, tempDir } from './helpers.mjs';
 
@@ -44,6 +44,13 @@ test('쇼츠 대본: 형식을 읽고 분량·정책 단어·이름 중복을 �
   assert.match(checkScript(s, { target: 200 }).errors.join(), /대사 분량/);
   assert.match(checkScript(s, { target: 90, registry: [{ id: 'A-01', name: '다른 글', title: '다름', characters: ['홍시험'] }] }).errors.join(), /이미 쓴 인물 이름: 홍시험/);
   assert.match(checkScript({ ...s, full: s.full + '멱살' }, { target: 90 }).errors.join(), /폭력:멱살/);
+});
+
+test('한 편 안에서 헷갈리는 이름을 알린다', () => {
+  assert.ok(alike('이미소', '이미애'));
+  assert.ok(!alike('제갈봉숙', '남궁새벽') && !alike('점장', '원장') && !alike('봉숙', '제갈봉숙'));
+  const [s] = parseScripts(script(Array.from({ length: 14 }, () => line('홍시험', 20))));
+  assert.match(checkScript({ ...s, characters: ['이미소', '이미애'] }, { target: 90 }).errors.join(), /헷갈림: 이미소, 이미애/);
 });
 
 test('장르는 직전 장르만 빼고 뽑는다', () => {

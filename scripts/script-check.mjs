@@ -41,6 +41,10 @@ export const prints = text => new Set([...ngrams(text, 6)].map(g => createHash('
 const shared = (a, b) => [...a].filter(x => b.has(x)).length;
 const jaccard = (a, b) => { const n = shared(a, b); return a.size && b.size ? n / (a.size + b.size - n) : 0; };
 
+// 글자 수가 같고 한 글자만 다른 이름(이미소·이미애, 미경·미숙). 호칭(점장·원장)은 구별되므로 뺀다.
+const ROLE = /(장|님|사|원|생|니)$/;
+export const alike = (a, b) => a !== b && a.length === b.length && !(ROLE.test(a) && ROLE.test(b)) && [...a].filter((c, i) => c !== b[i]).length === 1;
+
 // template.md 형식의 대본을 읽는다. 줄은 { 화자, 대사 }, { 장면 }, { 지문 }, { 엔딩 }.
 export function parseScripts(text) {
   const heads = [...text.matchAll(HEAD)];
@@ -80,6 +84,7 @@ export function checkScript(s, { target = DEFAULTS.길이, registry = [] } = {})
   if (words.length) errors.push(`정책 단어 확인: ${words.join(', ')}`);
   const names = s.characters.filter(n => others.some(r => r.characters?.includes(n)));
   if (names.length) errors.push(`이미 쓴 인물 이름: ${names.join(', ')}`);
+  for (const [i, a] of s.characters.entries()) for (const b of s.characters.slice(i + 1)) if (alike(a, b)) errors.push(`인물 이름이 비슷해 헷갈림: ${a}, ${b}`);
   const plot = ngrams(s.name + s.title + s.twist, 2);
   for (const r of others) if (jaccard(plot, ngrams(r.name + r.title + (r.twist ?? ''), 2)) >= 0.35) errors.push(`기존 대본 ${r.id} ${r.name}과 비슷함`);
   return { errors, need, sim, overlap };

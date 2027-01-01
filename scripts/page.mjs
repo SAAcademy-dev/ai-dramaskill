@@ -90,7 +90,7 @@ const filled=()=>all.filter(t=>t.value.trim());
 const draw=()=>{const n=filled().length;all.forEach(t=>t.classList.toggle('on',!!t.value.trim()));info.textContent=n?'고칠 점 '+n+'개를 적었습니다.':'고칠 곳이 있으면 해당 칸에 적으세요.';copy.disabled=!n};
 all.forEach(t=>{if(typeof saved[t.id]==='string')t.value=saved[t.id];t.addEventListener('input',()=>{out.hidden=true;try{localStorage.setItem(KEY,JSON.stringify(Object.fromEntries(filled().map(t=>[t.id,t.value]))))}catch{}draw()})});
 copy.addEventListener('click',async()=>{const text='검수 의견입니다. 아래대로 고쳐 줘.\\n'+filled().map(t=>'- '+t.dataset.name+': '+t.value.trim()).join('\\n');
-try{await navigator.clipboard.writeText(text);info.textContent='복사했습니다. Claude 채팅에 붙여 넣으세요.'}catch{out.value=text;out.hidden=false;out.focus();out.select();info.textContent='아래 글을 직접 복사해 채팅에 붙여 넣으세요.'}});draw();
+try{await navigator.clipboard.writeText(text);info.textContent='복사했습니다. 채팅에 붙여 넣으세요.'}catch{out.value=text;out.hidden=false;out.focus();out.select();info.textContent='아래 글을 직접 복사해 채팅에 붙여 넣으세요.'}});draw();
 const film=document.getElementById('draft'),shots=[...document.querySelectorAll('.shot')];
 if(film){shots.forEach(s=>s.addEventListener('click',()=>{film.currentTime=+s.dataset.a+.02;film.play().catch(()=>{})}));
 film.addEventListener('timeupdate',()=>shots.forEach(s=>s.classList.toggle('on',film.currentTime>=+s.dataset.a&&film.currentTime<+s.dataset.b)))}}`;

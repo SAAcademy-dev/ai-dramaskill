@@ -30,6 +30,11 @@ test('Stop 훅은 마지막 줄 형식만 한 번 안내한다', t => {
   assert.equal(hook({}), '');
 });
 
+test('Claude와 Codex 플러그인 정보의 이름과 버전이 같다', () => {
+  const [a, b] = ['.claude-plugin', '.codex-plugin'].map(d => JSON.parse(readFileSync(join(root, d, 'plugin.json'), 'utf8')));
+  assert.deepEqual([a.name, a.version], [b.name, b.version]);
+});
+
 test('hooks.json에는 Stop 훅 하나만 있다', () => {
   const hooks = JSON.parse(readFileSync(join(root, 'hooks/hooks.json'), 'utf8')).hooks;
   assert.deepEqual(Object.keys(hooks), ['Stop']);
