@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkBoard, checkCutInput, checkFile, checkScript, cutLimit, exaggerated, NO_INSERT, PROMPT_LIMIT, promptBody } from '../scripts/check.mjs';
+import { checkBoard, checkCutInput, checkFile, checkScript, cutLimit, exaggerated, FACE_EACH_OTHER, KEEP_LOOK, NO_INSERT, NO_SPEECH, ONLY_LINES, PROMPT_LIMIT, promptBody } from '../scripts/check.mjs';
 import { fixture, tempDir } from './helpers.mjs';
 
 const board = checkBoard(readFileSync(join(fixture, '콘티.md'), 'utf8'));
@@ -197,4 +197,38 @@ test('동작이 많은 컷과 목표보다 1.25배 긴 콘티는 되돌린다', 
   assert.deepEqual(checkBoard(doc(5, '밤 사무실, 서아가 일어서고, 팀장이 다가선다'), 0, 60).errors, []);
   assert.match(checkBoard(doc(5, '밤 사무실, 팀원들이 정리하고, 서아가 일어서고, 팀장이 다가서고, 서아가 나간다'), 0, 60).errors.join(), /동작이 5가지/);
   assert.match(checkBoard(doc(20, '걷는다'), 0, 15).errors.join(), /목표 15초보다 깁니다\(18초까지\)/);
+});
+
+test('컷마다 입·군말·시선·외형 고정 문구를 한 번만 채우고 글자 수에는 세지 않는다', () => {
+  const data = base(), guards = [KEEP_LOOK, ONLY_LINES, NO_SPEECH, FACE_EACH_OTHER];
+  for (const c of data.컷) for (const g of guards) c.프롬프트 = c.프롬프트.replace(g + '\n', '');
+  const before = data.컷.map(c => c.프롬프트);
+  const r = checkCutInput(data, board.cuts);
+  assert.deepEqual(r.errors, []);
+  r.data.컷.forEach((c, i) => {
+    assert.ok(c.프롬프트.includes(KEEP_LOOK) && c.프롬프트.includes(ONLY_LINES) && !c.프롬프트.includes(NO_SPEECH));
+    assert.ok(c.프롬프트.endsWith(NO_INSERT));
+    assert.equal(guards.reduce((t, g) => t.replace(g + '\n', ''), c.프롬프트), before[i]); // 담당이 쓴 글은 그대로다.
+    assert.equal(promptBody(c.프롬프트), promptBody(before[i]));
+  });
+  assert.deepEqual(checkCutInput(r.data, board.cuts).fixes, []);
+});
+
+test('시선 문구는 한 숏에서 둘이 주고받을 때만, 일부러 안 보는 연출이면 넣지 않는다', () => {
+  const r = checkCutInput(base(), board.cuts);
+  assert.ok(r.data.컷.every(c => !c.프롬프트.includes(FACE_EACH_OTHER))); // 컷 4의 둘은 “서류를 보며” 말한다.
+  const data = base();
+  data.컷[3].프롬프트 = data.컷[3].프롬프트.replace('서류를 보며 무심하게', '무심하게');
+  assert.ok(checkCutInput(data, board.cuts).data.컷[3].프롬프트.includes(FACE_EACH_OTHER));
+});
+
+test('대사가 생기거나 없어지면 맞지 않는 고정 문구를 바꾸고, 얼굴만 교체에는 넣지 않는다', () => {
+  const one = () => ({ 사진: [{ id: '방', 종류: '장소', 프롬프트: '방' }], 컷: [{ 번호: 1, 초: 5, 참조: ['방'], 프롬프트: '빈 방에 바람이 분다.', 화자: '', 대사: '' }] });
+  const data = checkCutInput(one()).data, c = data.컷[0];
+  assert.ok(c.프롬프트.includes(NO_SPEECH) && !c.프롬프트.includes(KEEP_LOOK)); // 인물 사진이 없는 컷
+  Object.assign(c, { 화자: '서아', 대사: '누구세요?' });
+  checkCutInput(data);
+  assert.ok(c.프롬프트.includes(ONLY_LINES) && !c.프롬프트.includes(NO_SPEECH));
+  const face = checkCutInput(one(), null, { 얼굴만: true }).data.컷[0].프롬프트;
+  assert.ok([KEEP_LOOK, ONLY_LINES, NO_SPEECH, FACE_EACH_OTHER].every(g => !face.includes(g)));
 });

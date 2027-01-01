@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { writePage } from '../scripts/page.mjs';
@@ -93,6 +93,10 @@ test('next.mjs는 단계마다 올바른 다음 행동 하나를 300자 이내�
   // 합본이 화면 확대를 대기로 남기면 완료 전에 한 번 거친다.
   writeFileSync(join(dir, '확대.json'), JSON.stringify({ 상태: '대기' }));
   assert.match(step('화면 확대').할일, /zoom\.mjs.*시트.*얼굴.*finish\.mjs/);
+  // 대본에 엔딩 자막이 있으면 카드까지 넣게 안내한다.
+  writeFileSync(join(dir, '엔딩자막.txt'), '끝\n');
+  assert.match(step('화면 확대').할일, /finish\.mjs <작품 폴더> --카드/);
+  rmSync(join(dir, '엔딩자막.txt'));
   writeFileSync(join(dir, '확대.json'), JSON.stringify({ 상태: '완료' }));
   step('완료');
   assert.equal(new Set(seen).size, 16);

@@ -1,6 +1,7 @@
 // 화면 확대: 합본을 5~8초 구간으로 나누고, 말하는 사람 얼굴 쪽으로 살짝 확대해 덜 지루하게 한다. 크레딧은 들지 않는다.
 // 사용법: node zoom.mjs <작품 폴더> 시트                      얼굴 위치를 찍을 장면 모음과 칸 목록을 만든다
 //        node zoom.mjs <작품 폴더> 얼굴 1=0.35,0.30 2=없음 3=0.5,0.4,약하게   확대를 넣어 완성본을 바꾼다
+//        node zoom.mjs <작품 폴더> 다시                      자막.srt·자막글꼴을 바꾼 뒤 지금 확대 그대로 완성본을 다시 만든다
 //        node zoom.mjs <작품 폴더> 빼기                      확대 없는 완성본으로 되돌린다
 // 확대는 자막 전 합본에 넣고 자막은 그 뒤에 입힌다. 자막 크기와 높이는 그대로다.
 import { spawnSync } from 'node:child_process';
@@ -179,11 +180,11 @@ function render(dir, zoom) {
   const { plain } = load(dir);
   const suffix = '_' + finalTitle(dir) + '.mp4', time = f => statSync(join(dir, f)).mtimeMs;
   const name = readdirSync(dir).filter(f => /^\d{6}_/.test(f) && f.slice(6) === suffix).sort((a, b) => time(b) - time(a))[0] ?? finalName(dir);
-  const srt = join(dir, '자막.srt'), captions = readJson(join(dir, FILES.진행), {}).설정?.자막 !== false;
+  const srt = join(dir, '자막.srt'), setting = readJson(join(dir, FILES.진행), {}).설정, captions = setting?.자막 !== false;
   const temp = mkdtempSync(join(dir, '.zoom-'));
   try {
     const out = join(temp, '완성본.mp4');
-    editFinal(plain, out, { zoom, subtitles: captions && existsSync(srt) && readFileSync(srt, 'utf8').trim() ? srt : undefined });
+    editFinal(plain, out, { zoom, font: setting?.자막글꼴, subtitles: captions && existsSync(srt) && readFileSync(srt, 'utf8').trim() ? srt : undefined });
     renameSync(out, join(dir, name));
   } finally { rmSync(temp, { recursive: true, force: true }); }
   return name;
@@ -199,6 +200,14 @@ export function apply(dir, args) {
   return `${name}에 화면 확대를 넣었습니다(구간 ${list.length}개, 화자 확대 ${list.filter(s => s.얼굴).length}개). 이어서 finish.mjs로 음량을 맞추세요.`;
 }
 
+// 자막 글자나 폰트만 바꿀 때: 확대는 그대로 두고 자막을 다시 입힌다.
+export function again(dir) {
+  const state = readJson(join(dir, STATE), {});
+  if (state.상태 === '대기') throw new Error('화면 확대가 아직 끝나지 않았습니다. next.mjs를 따르면 바뀐 자막이 함께 들어갑니다.');
+  const name = render(dir, state.상태 === '완료' ? zoomFilter(state.구간) : undefined);
+  return `${name}의 자막을 다시 입혔습니다. 이어서 finish.mjs를 쓰던 옵션 그대로 실행하세요.`;
+}
+
 export function remove(dir) {
   const name = render(dir);
   saveJson(join(dir, STATE), { ...readJson(join(dir, STATE), {}), 상태: '건너뜀' });
@@ -208,8 +217,8 @@ export function remove(dir) {
 if (isMain(import.meta.url)) {
   const [target, command, ...rest] = process.argv.slice(2), dir = target && resolve(target);
   try {
-    if (!dir || !['시트', '얼굴', '빼기'].includes(command)) throw new Error('사용법: node zoom.mjs <작품 폴더> 시트 | 얼굴 1=0.35,0.30 2=없음 … | 빼기');
-    console.log(command === '시트' ? sheet(dir) : command === '얼굴' ? apply(dir, rest) : remove(dir));
+    if (!dir || !['시트', '얼굴', '다시', '빼기'].includes(command)) throw new Error('사용법: node zoom.mjs <작품 폴더> 시트 | 얼굴 1=0.35,0.30 2=없음 … | 다시 | 빼기');
+    console.log(command === '시트' ? sheet(dir) : command === '얼굴' ? apply(dir, rest) : command === '다시' ? again(dir) : remove(dir));
   } catch (error) {
     // 장면 모음을 못 만들면 확대 없이 완성으로 넘어간다.
     if (command === '시트' && existsSync(join(dir, STATE))) {

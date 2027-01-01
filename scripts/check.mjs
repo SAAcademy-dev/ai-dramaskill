@@ -8,6 +8,14 @@ export const NO_INSERT = '화면 안에 글자·자막·로고·삽입 이미지
 // 긴 클립 하나에 숏 2~4개를 적으므로 본문(대사·고정 문구 제외) 상한도 그만큼 넉넉하다.
 export const PROMPT_LIMIT = 900;
 export const KEEP_ORIGINAL = '몸동작·표정·입 모양·대사·소리·구도·카메라·편집 타이밍은 원본 영상대로 유지.';
+// 영상 모델이 자주 어기는 것(듣는 사람 입, 대본에 없는 말, 시선, 얼굴·옷 바뀜)을 막는 고정 문구. 검사가 컷마다 맞는 줄만 채운다.
+export const KEEP_LOOK = '인물의 얼굴·머리·옷은 따로 적은 변화가 없으면 참조 사진과 똑같이 유지한다.';
+export const ONLY_LINES = '대사는 따옴표로 적힌 줄만 그대로 한 번씩 말하고 다른 말은 하지 않는다. 말하지 않는 사람은 입을 다물고 듣는다.';
+export const NO_SPEECH = '이 컷에서는 아무도 말하지 않는다.';
+export const FACE_EACH_OTHER = '대화하는 두 사람은 따로 적지 않았으면 서로 얼굴을 본다.';
+const GUARDS = [KEEP_LOOK, ONLY_LINES, NO_SPEECH, FACE_EACH_OTHER];
+// 일부러 상대를 보지 않는 연출이면 시선 문구를 넣지 않는다.
+const looksAway = /전화|통화|영상통화|혼잣말|등을 (?:돌|보)|등지|뒤돌|돌아선 채|외면|시선을 (?:피|떨|내리|돌)|눈을 (?:피|감|내리)|고개를 (?:숙|떨|돌린 채)|(?:서류|휴대폰|핸드폰|화면|모니터|창밖|바닥|허공|먼 곳|정면|앞)(?:을|를|만)? ?(?:보며|보면서|보고|바라보며|응시)/;
 export const styleLine = style => style && style !== '실사풍' ? `${style} 화면.` : '';
 export const KINDS = ['인물', '장소', '소품'];
 const ID = /^[^\\/:*?"<>|\s.][^\\/:*?"<>|\s]{0,39}$/;
@@ -46,6 +54,7 @@ const chars = s => [...s].length;
 // 연출 본문 길이: 대사 줄과 고정 문구는 세지 않는다.
 export function promptBody(prompt, line = '', extra = []) {
   let body = prompt.replace(NO_INSERT, '');
+  for (const g of GUARDS) body = body.replace(g, '');
   for (const e of extra) if (e) body = body.replace(e, '');
   if (line) body = body.split(line).join('');
   return body.split('\n').map(s => s.trim()).filter(s => s && !/^[^:：\n]{1,20}[:：]\s*[“"]?\s*[”"]?$/.test(s)).join('\n');
@@ -200,6 +209,29 @@ function writeBoardView(dir, cuts) {
 // 숏이 여럿인 컷의 프롬프트에 들어갈 머리말: `숏 1 (0~4초):`
 export const shotHead = s => `숏 ${s.숏} (${s.시작}~${s.끝}초):`;
 
+// 이 컷에 필요한 고정 문구. 참조에 인물 사진이 없으면 외형 문구를, 두 사람이 주고받는 숏이 없으면 시선 문구를 뺀다.
+export function guards(prompt, lines, shots, hasPerson) {
+  const out = hasPerson ? [KEEP_LOOK] : [];
+  if (!lines.length) return [...out, NO_SPEECH];
+  out.push(ONLY_LINES);
+  const text = i => {
+    if (!(shots?.length > 1)) return prompt;
+    const from = prompt.indexOf(shotHead(shots[i])), to = i + 1 < shots.length ? prompt.indexOf(shotHead(shots[i + 1])) : -1;
+    return from < 0 ? prompt : prompt.slice(from, to > from ? to : undefined);
+  };
+  const talks = (shots?.length ? shots.map(s => dialogue(s)) : [lines]).map(l => new Set(l.map(x => x.화자)).size > 1);
+  if (talks.some((two, i) => two && !looksAway.test(text(i)))) out.push(FACE_EACH_OTHER);
+  return out;
+}
+// 대사가 바뀌면 맞지 않는 예전 고정 문구만 빼고, 빠진 문구를 넣는다. 담당이 쓴 글은 건드리지 않는다.
+function fitGuards(prompt, want) {
+  let text = prompt;
+  for (const g of GUARDS) if (!want.includes(g) && text.includes(g)) text = text.replace('\n' + g, '').replace(g, '');
+  const add = want.filter(g => !text.includes(g)).join('\n');
+  if (!add) return text;
+  return text.endsWith(NO_INSERT) ? text.slice(0, -NO_INSERT.length).trimEnd() + '\n' + add + '\n' + NO_INSERT : text + '\n' + add;
+}
+
 // ---------- 컷입력.json ----------
 export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false } = {}) {
   const style = styleLine(화풍);
@@ -256,6 +288,11 @@ export function checkCutInput(data, boardCuts, { 화풍 = '', 얼굴만 = false 
     }
     const lines = dialogue(c);
     for (const l of lines) if (!prompt.includes(l.대사)) { prompt += `\n${l.화자}: “${l.대사}”`; fixes.push(`${where}: 대사 줄 추가`); }
+    if (!얼굴만) {
+      const person = refs.some(r => photos.some(p => p?.id === r && p.종류 === '인물'));
+      const fitted = fitGuards(prompt, guards(prompt, lines, board?.숏, person));
+      if (fitted !== prompt) { prompt = fitted; fixes.push(`${where}: 입·시선·외형 고정 문구 맞춤`); }
+    }
     if (style && !prompt.includes(화풍)) { prompt += '\n' + style; fixes.push(`${where}: 화풍 문구 추가`); }
     if (얼굴만 && !prompt.includes(KEEP_ORIGINAL)) { prompt += '\n' + KEEP_ORIGINAL; fixes.push(`${where}: 원본 유지 문구 추가`); }
     if (!prompt.includes(NO_INSERT)) { prompt += '\n' + NO_INSERT; fixes.push(`${where}: 삽입 이미지 금지 문구 추가`); }

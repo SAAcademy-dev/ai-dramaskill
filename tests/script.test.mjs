@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileHash } from '../scripts/lib.mjs';
 import { finish, gains } from '../scripts/finish.mjs';
 import { joinProject, probe } from '../scripts/join-clips.mjs';
 import { decide } from '../scripts/next.mjs';
-import { compare, review, suspects } from '../scripts/review.mjs';
+import { compare, findExtras, heardWords, review, segmentsOf, suspects, toWords, trimmedTime, trims, undo } from '../scripts/review.mjs';
 import { checkScript, parseScripts, pickGenre } from '../scripts/script-check.mjs';
 import { startScript } from '../scripts/script-start.mjs';
 import { hasFfmpeg, makeClip, sampleWork, tempDir } from './helpers.mjs';
@@ -108,4 +110,61 @@ test('마무리: -14 LUFS, 다시 실행해도 원본에서 만들고 카드·�
   finish(dir);
   assert.ok(Math.abs(probe(final).duration - 6) < 0.3);
   assert.throws(() => finish(dir, { fades: [[2, 1]] }), /이어지는 두 컷/);
+});
+
+const word = (시작, 끝, 글, 문장) => ({ 시작, 끝, 글, ...(문장 !== undefined && { 문장 }) });
+
+test('군말: 떨어져 있는 말만 자르고, 애매하면 이유와 함께 알리기만 한다', () => {
+  const lines = ['몇 번인데요?', '제 생일이에요.'], first = word(1, 2, '몇 번인데요'), last = word(5, 6, '제 생일이에요');
+  const spans = [[1, 2], [2.8, 4.2], [5, 6]];
+  const find = (extra, s = spans, ends = [first, last]) => findExtras(lines, [ends[0], extra, ends[1]], s, 7);
+  const [ok] = find(word(2.8, 4.2, '연선님의 있을 뻔한'));
+  assert.ok(ok.자를곳[0] > 2 && ok.자를곳[0] < 2.8 && ok.자를곳[1] > 4.2 && ok.자를곳[1] < 5, JSON.stringify(ok));
+  assert.deepEqual(find(word(2.8, 4.2, '하아… 흑흑')), []);
+  const why = (...a) => { const [x] = find(...a); assert.equal(x.자를곳, undefined); return x.이유; };
+  assert.match(why(word(2.8, 4.2, '시청해 주셔서 감사합니다')), /효과음/);
+  assert.match(why(word(2.8, 4.2, '몇 번인데요')), /되풀이/);
+  assert.match(why(word(2.8, 4.2, '연선님의 있을 뻔한'), [[1, 4.2], [5, 6]]), /이어져|찾지 못함/);
+  assert.match(why(word(2.8, 4.2, '연선님의 있을 뻔한'), spans, [first, word(5, 6, '그래')]), /잘못 들린 대사/);
+  assert.match(findExtras(lines, [word(1, 2, '몇 번인데요', 0), word(2.8, 4.2, '연선님의 있을 뻔한', 1), word(5, 6, '제 생일이에요', 1)], spans, 7)[0].이유, /정확하지/);
+  assert.deepEqual(segmentsOf('{"start":0,"end":2770,"text":""근무"}\r\n{"start":2770,"end":3000,"text":" "}\n'), [{ start: 0, end: 2770, text: '"근무' }]);
+  assert.deepEqual(toWords([{ start: 0, end: 2000, text: ' 가나 다라' }], false).map(w => [w.시작, w.끝, w.문장]), [[0, 1, 0], [1, 2, 0]]);
+});
+
+test('군말 자르기: 원본을 남기고 한 번만 자르며, 되돌리면 다시 자르지 않는다', { skip: !hasFfmpeg && 'ffmpeg 없음' }, t => {
+  const dir = sampleWork(t, ['대본.md']), file = join(dir, 'clips/01.mp4');
+  writeFileSync(join(dir, '진행.json'), JSON.stringify({ 설정: { 자막: false } }));
+  writeFileSync(join(dir, '컷입력.json'), JSON.stringify({ 사진: [], 컷: [{ 번호: 1, 초: 7, 화자: '갑 / 을', 대사: '몇 번인데요? / 제 생일이에요.', 대사시각: [[0, 3], [4, 7]] }] }));
+  mkdirSync(join(dir, 'clips'));
+  const made = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=108x192:rate=24:duration=7', '-f', 'lavfi', '-i', 'anoisesrc=d=7:c=pink:a=0.003', '-f', 'lavfi', '-i', 'sine=f=600:d=7',
+    '-filter_complex', "[2]volume='between(t,1,2)+between(t,2.8,4.2)+between(t,5,6)':eval=frame[s];[1][s]amix=inputs=2:normalize=0[a]", '-map', '0:v', '-map', '[a]', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-c:a', 'aac', file], { windowsHide: true });
+  assert.equal(made.status, 0, String(made.stderr));
+  const before = fileHash(file);
+  let heard = 0;
+  const listen = () => { heard++; return { 글: '몇 번인데요 연선님의 있을 뻔한 제 생일이에요', 단어: [word(1, 2, '몇 번인데요'), word(2.8, 4.2, '연선님의 있을 뻔한'), word(5, 6, '제 생일이에요')] }; };
+  const [row] = review(dir, { listen });
+  const cut = probe(file), [[a, b]] = row.자름.구간;
+  assert.equal(row.판정, '통과');
+  assert.ok(Math.abs(cut.duration - (7 - (b - a))) < 0.06 && b - a > 1.4 && b - a < 1.8, String(cut.duration));
+  assert.equal(cut.video.r_frame_rate, '24/1');
+  assert.ok(Math.abs(Number(cut.video.duration) - Number(cut.audio.duration)) < 0.06);
+  assert.equal(fileHash(join(dir, 'clips/원본/01.mp4')), before);
+  assert.ok(Math.abs(trimmedTime(dir, 1, cut.duration, 7)(5) - (5 - (b - a))) < 0.02); // 콘티 시각도 잘린 만큼 당긴다.
+  assert.ok(Math.abs(heardWords(dir, 1).at(-1).시작 - (5 - (b - a))) < 0.02);
+  const hash = fileHash(file);
+  review(dir, { listen });
+  assert.deepEqual([fileHash(file), heard, trims(dir).length], [hash, 1, 1]);
+  assert.match(joinProject(dir), /모두 실제 말소리 기준/);
+  const old = new Date(Date.now() - 60000);
+  utimesSync(file, old, old);
+  undo(dir, 1);
+  assert.equal(fileHash(file), before);
+  assert.ok(statSync(file).mtimeMs > old.getTime() + 30000);
+  const [again] = review(dir, { listen });
+  assert.equal(fileHash(file), before);
+  assert.match(again.군말[0].이유, /자르지 않기로/);
+  assert.deepEqual(suspects(dir), [1]);
+  review(dir, { listen, okay: [1] });
+  assert.deepEqual(suspects(dir), []);
+  assert.throws(() => undo(dir, 1), /자른 컷이 아닙니다/);
 });

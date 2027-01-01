@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import test from 'node:test';
-import { FRAME, loudness, placeLines, showTimes, speechSpans, syncClip } from '../scripts/caption-sync.mjs';
+import { align, doubtful, FRAME, loudness, placeHeard, placeLines, showTimes, skipBreath, speechSpans, syncClip } from '../scripts/caption-sync.mjs';
 import { hasFfmpeg, tempDir } from './helpers.mjs';
 
 // [시작, 끝, dB] 구간으로 FRAME 간격 음량 배열을 만든다. 나머지는 배경 -55dB.
@@ -54,4 +54,36 @@ test('실제 클립 소리에서 대사 시각을 찾는다', { skip: !hasFfmpeg
   const shown = syncClip(clip, ['이유가 어디 있어요?', '제 권리잖아요.'], 6);
   near(shown[0][0], 0.95, 0.12);
   near(shown[1][0], 3.35, 0.12);
+});
+
+// 실제 컷에서 잰 말소리 구간과 받아쓴 단어
+const LINES = ['거봐, 맛없다잖아.', '형님, 그만하세요.', '나가서 다시 눌러 봐라.', '몇 번인데요?', '네 생일.'];
+const word = (시작, 끝, 글) => ({ 시작, 끝, 글 });
+const WORDS = [word(5.26, 7, '거봐'), word(7, 8.76, '맛없다잖아'), word(8.76, 10, '형님'), word(10, 10.92, '그만하세요'), word(10.92, 12.17, '나가서'), word(12.17, 12.69, '다시'), word(12.69, 16.96, '눌러봐라'), word(16.96, 17.18, '몇'), word(17.18, 18.12, '번인데요?')];
+const BABBLE = [word(18.74, 19.15, '옌선님의'), word(19.15, 19.5, '있을'), word(19.5, 20.24, '뻔한'), word(20.24, 20.83, '내'), word(20.83, 22.02, '생일')];
+const HEAD = [[6.6, 7.35], [7.65, 8.95], [9.4, 9.85], [10.2, 11.15], [15.5, 16.75], [17.4, 18.15]];
+
+test('받아쓴 단어 시각이 있으면 군말이 끼어도 자막이 밀리지 않는다', () => {
+  const spans = [...HEAD, [18.75, 20.25], [20.75, 22]];
+  const placed = placeHeard(LINES, spans, [...WORDS, ...BABBLE]);
+  [[6.6, 8.95], [9.4, 11.15], [15.5, 16.75], [17.4, 18.15], [20.75, 22]].forEach(([s, e], i) => { near(placed[i][0], s); near(placed[i][1], e); });
+  const { 여분 } = align(LINES, [...WORDS, ...BABBLE]);
+  assert.equal(여분.length, 1);
+  assert.match(여분[0].글, /옌선님의 있을 뻔한/);
+  assert.equal(placeHeard(LINES, spans, WORDS), null); // 못 들은 대사가 있으면 쓰지 않는다.
+});
+
+test('받아쓰기가 없어도 짧은 대사를 길게 끌면 앞 대사와 섞지 않고, 군말이 끼면 확실하지 않다고 본다', () => {
+  const windows = [[5.4, 8], [8, 10.8], [13.6, 16.8], [16.8, 18.6], [18.6, 19.9]];
+  const clean = [...HEAD, [18.6, 19.85]], placed = placeLines(LINES, clean, windows);
+  near(placed[3][0], 17.4); near(placed[4][0], 18.6);
+  assert.equal(doubtful(LINES, clean, placed), false);
+  const spans = [...HEAD, [18.75, 20.25], [20.75, 22]];
+  assert.ok(doubtful(LINES, spans, placeLines(LINES, spans, windows)));
+});
+
+test('대사 앞의 짧은 기척은 빼고, 짧게 끊어 시작하는 대사는 둔다', () => {
+  const spans = [[9.35, 9.55], [10, 11.3], [11.9, 12.65]], at = [[9.35, 12.65]];
+  near(skipBreath(['이제 빈손으로 와. 네 집이야.'], spans, at)[0][0], 10);
+  near(skipBreath(['네, 집으로 가겠습니다.'], spans, at)[0][0], 9.35);
 });

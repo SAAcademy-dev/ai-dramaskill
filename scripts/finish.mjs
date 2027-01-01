@@ -52,12 +52,12 @@ function speechLevels(file, edges, talking) {
 const ramp = ([[x0, y0], ...rest]) => rest.length
   ? `if(lt(t,${rest[0][0].toFixed(4)}),${y0.toFixed(5)}+(${(rest[0][1] - y0).toFixed(5)})*(t-${x0.toFixed(4)})/${Math.max(rest[0][0] - x0, 1e-4).toFixed(4)},${ramp(rest)})` : y0.toFixed(5);
 
-function cardAss(text, w, h) {
+function cardAss(text, w, h, font) {
   const body = text.split(/[|\n]/).map(s => s.trim().replace(/[{}\\]/g, '')).filter(Boolean).join('\\N');
   const side = Math.round(w * 0.08);
   return ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${w}`, `PlayResY: ${h}`, 'WrapStyle: 0', '', '[V4+ Styles]',
     'Format: Name,Fontname,Fontsize,PrimaryColour,Bold,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
-    `Style: Card,${FONT},${Math.round(w * 0.075)},&H00FFFFFF,1,1,0,0,5,${side},${side},0,1`, '',
+    `Style: Card,${font || FONT},${Math.round(w * 0.075)},&H00FFFFFF,1,1,0,0,5,${side},${side},0,1`, '',
     '[Events]', 'Format: Layer,Start,End,Style,Text', `Dialogue: 0,0:00:00.00,0:01:00.00,Card,${body}`, ''].join('\n');
 }
 
@@ -100,7 +100,7 @@ export function finish(dir, { fades = [], card } = {}) {
       const saved = join(dir, '엔딩자막.txt'), text = card || (existsSync(saved) ? readText(saved).trim() : '');
       if (!text) throw new Error('엔딩 카드에 넣을 글이 없습니다. --카드 "첫 줄|둘째 줄"로 적으세요.');
       const { width: w, height: h, r_frame_rate: fps } = info.video;
-      writeFileSync(join(temp, 'card.ass'), cardAss(text, w, h));
+      writeFileSync(join(temp, 'card.ass'), cardAss(text, w, h, readJson(join(dir, FILES.진행), {}).설정?.자막글꼴));
       inputs.push('-f', 'lavfi', '-i', `color=black:size=${w}x${h}:rate=${fps}:duration=${CARD}`);
       graph = `[0:v]${[...vf, 'format=yuv420p', 'setsar=1'].join(',')}[m];[1:v]subtitles=card.ass,format=yuv420p,setsar=1[c];[m][c]concat=n=2:v=1:a=0[v]`;
       af += `,afade=t=out:st=${(total - 0.25).toFixed(4)}:d=0.25,apad`;

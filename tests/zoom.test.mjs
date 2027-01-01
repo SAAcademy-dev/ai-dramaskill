@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import test from 'node:test';
 import { joinProject, probe } from '../scripts/join-clips.mjs';
-import { FPS, apply, keyframes, parseFaces, remove, segments, sheet, view, zoomFilter } from '../scripts/zoom.mjs';
+import { FPS, again, apply, keyframes, parseFaces, remove, segments, sheet, view, zoomFilter } from '../scripts/zoom.mjs';
+import { findFont, FONT, srtToAss } from '../scripts/edit-final.mjs';
 import { hasFfmpeg, makeClip, sampleWork } from './helpers.mjs';
 
 const line = (화자, 시작, 끝) => ({ 화자, 대사: '대사', 시작, 끝 });
@@ -69,6 +70,11 @@ test('합본에 확대를 넣고 빼도 길이·크기·소리가 그대로다',
   const after = probe(file);
   assert.ok(after.audio && Math.abs(after.duration - before.duration) < 0.1);
   assert.deepEqual([after.video.width, after.video.height], [before.video.width, before.video.height]);
+  // 자막 글자만 고친 뒤 다시 입혀도 확대는 그대로다.
+  const zoomed = JSON.stringify(state());
+  assert.match(again(dir), /자막을 다시 입혔습니다/);
+  assert.equal(JSON.stringify(state()), zoomed);
+  assert.ok(Math.abs(probe(file).duration - before.duration) < 0.1);
   remove(dir);
   assert.equal(state().상태, '건너뜀');
   assert.ok(!readdirSync(dir).some(f => f.startsWith('.zoom-')));
@@ -83,4 +89,12 @@ test('화면이 바뀌는 프레임에서 앞 구간의 확대가 남지 않는�
   assert.equal(psnr.length, 96, run.stderr);
   assert.ok(psnr[47] < 25, `확대된 마지막 프레임 ${psnr[47]}`);
   assert.ok(psnr[48] > 35, `새 화면 첫 프레임 ${psnr[48]}`);
+});
+
+test('자막 폰트는 고른 이름으로 들어가고, 없는 폰트는 알려 준다', { skip: !hasFfmpeg && 'ffmpeg 없음' }, () => {
+  const srt = '1\n00:00:00,000 --> 00:00:01,000\n안녕\n';
+  assert.ok(srtToAss(srt, 720, 1280).includes(`Style: Default,${FONT},`));
+  assert.ok(srtToAss(srt, 720, 1280, 'G마켓 산스 Bold').includes('Style: Default,G마켓 산스 Bold,'));
+  assert.throws(() => findFont('세상에 없는 폰트 1234'), /찾지 못했습니다/);
+  assert.throws(() => findFont('이름,{틀림}'), /폰트 이름을 확인/);
 });

@@ -1,7 +1,8 @@
 // 합본 후반 편집: 자막 입히기, 전체 음량 조절, 허락된 배경음악 섞기.
 // 사용법: node edit-final.mjs <원본.mp4> <새파일.mp4> [--subtitles 자막.srt|.ass] [--gain dB] [--music 음원 dB]
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { probe } from './join-clips.mjs';
 import { isMain } from './lib.mjs';
@@ -11,7 +12,31 @@ export const CAPTION_Y = 0.66;
 
 export const FONT = process.platform === 'win32' ? 'Malgun Gothic' : process.platform === 'darwin' ? 'Apple SD Gothic Neo' : 'Noto Sans CJK KR';
 
-export function editFinal(input, output, { subtitles, gain, music, zoom } = {}) {
+// 자막을 그릴 때 실제로 쓰인 폰트 이름들. 한 글자라도 다른 폰트로 그려지면 둘 이상이 나온다.
+function usedFonts(name) {
+  const dir = mkdtempSync(join(tmpdir(), 'font-'));
+  try {
+    writeFileSync(join(dir, 'f.ass'), srtToAss('1\n00:00:00,000 --> 00:00:09,000\n가나다 뷁 123 …?!', 320, 320, name));
+    const run = spawnSync('ffmpeg', ['-hide_banner', '-nostdin', '-v', 'verbose', '-f', 'lavfi', '-i', 'color=gray:size=320x320:duration=0.1', '-vf', 'subtitles=f.ass', '-frames:v', '1', '-f', 'null', '-'],
+      { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if (run.error) throw run.error;
+    return [...new Set([...run.stderr.matchAll(/fontselect: .*? -> ([^,\r\n]+)/g)].map(m => m[1].trim()))];
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+// 사용자가 말한 폰트 이름을 이 PC에서 자막에 쓸 수 있는 이름으로 바꾼다. 없는 폰트는 조용히 기본 폰트로 나오므로 미리 알려 준다.
+export function findFont(name) {
+  const base = String(name).trim();
+  if (!base || /[,{}\\\r\n]/.test(base)) throw new Error('폰트 이름을 확인하세요: ' + name);
+  const missing = usedFonts('없는 폰트 이름 0').join();
+  for (const want of [base, ...['Bold', 'Medium', 'Regular', 'TTF Bold', 'TTF Medium'].map(w => `${base} ${w}`)]) {
+    const used = usedFonts(want);
+    if (used.length === 1 && used.join() !== missing) return want;
+  }
+  throw new Error(`이 PC에서 자막에 쓸 수 있는 “${base}” 폰트를 찾지 못했습니다. 폰트를 PC에 설치했는지, 이름이 맞는지 확인하세요. 한글이 없는 폰트는 쓸 수 없습니다.`);
+}
+
+export function editFinal(input, output, { subtitles, gain, music, zoom, font } = {}) {
   if (existsSync(output)) throw new Error('출력 파일이 이미 있습니다. 새 파일명을 지정하세요.');
   const { duration, video, audio } = probe(input);
   const dir = mkdtempSync(join(dirname(resolve(output)), '.edit-'));
@@ -27,7 +52,7 @@ export function editFinal(input, output, { subtitles, gain, music, zoom } = {}) 
         // SRT는 영상 크기 기준 ASS로 바꿔 모든 줄을 화면 높이 66% 지점에 고정한다.
         const rotation = video.side_data_list?.find(d => Number.isFinite(d.rotation))?.rotation ?? 0;
         const [w, h] = Math.abs(rotation) % 180 === 90 ? [video.height, video.width] : [video.width, video.height];
-        writeFileSync(join(dir, 'captions.ass'), srtToAss(readFileSync(subtitles, 'utf8'), w, h));
+        writeFileSync(join(dir, 'captions.ass'), srtToAss(readFileSync(subtitles, 'utf8'), w, h, font));
         vf.push('subtitles=captions.ass');
       }
     }
@@ -62,7 +87,7 @@ const assTime = t => {
 
 // SRT 자막을 영상 크기(width×height) 기준 ASS로 바꾼다. 줄 중심을 가로 가운데, 세로 CAPTION_Y에 고정하고
 // 글자 크기와 외곽선은 기존 기준(높이 288 기준 14·2)을 화면 높이에 비례해 유지한다.
-export function srtToAss(srt, width, height) {
+export function srtToAss(srt, width, height, font) {
   const seconds = s => { const [h, m, rest] = s.split(':'); return Number(h) * 3600 + Number(m) * 60 + Number(rest.replace(',', '.')); };
   const x = Math.round(width / 2), y = Math.round(height * CAPTION_Y);
   const size = Math.round(height * 14 / 288), outline = Math.max(1, Math.round(height * 2 / 288)), side = Math.round(width * 0.05);
@@ -77,7 +102,7 @@ export function srtToAss(srt, width, height) {
   return ['[Script Info]', 'ScriptType: v4.00+', `PlayResX: ${width}`, `PlayResY: ${height}`, 'WrapStyle: 0', 'ScaledBorderAndShadow: yes', '',
     '[V4+ Styles]',
     'Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
-    `Style: Default,${FONT},${size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,${outline},0,5,${side},${side},0,1`, '',
+    `Style: Default,${font || FONT},${size},&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,${outline},0,5,${side},${side},0,1`, '',
     '[Events]', 'Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text', ...events, ''].join('\n');
 }
 

@@ -9,7 +9,8 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { editFinal } from './edit-final.mjs';
 import { clipFile, FILES, finalName, isMain, readJson, saveJson } from './lib.mjs';
 import { dialogue } from './check.mjs';
-import { syncClip } from './caption-sync.mjs';
+import { syncDetail } from './caption-sync.mjs';
+import { heardWords, trimmedTime } from './review.mjs';
 
 export function probe(path) {
   const run = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', path], { encoding: 'utf8', windowsHide: true });
@@ -105,7 +106,8 @@ export function joinProject(dir, { captions = true } = {}) {
   const plain = join(dir, '합본-자막전.mp4');
   rmSync(plain, { force: true });
   const durations = joinClips(plain, inputs);
-  const spoken = cuts.map((c, i) => speechTimes(c, inputs[i], durations[i]));
+  const p = readJson(join(dir, FILES.진행), {});
+  const synced = cuts.map((c, i) => speechTimes(dir, c, inputs[i], durations[i])), spoken = synced.map(s => s.시각);
   const srt = subtitles(cuts, durations, spoken);
   const temp = mkdtempSync(join(dir, '.final-'));
   let name;
@@ -113,7 +115,7 @@ export function joinProject(dir, { captions = true } = {}) {
     const rendered = join(temp, '완성본.mp4');
     writeFileSync(join(dir, '자막.srt'), srt); // 자막을 끈 작품도 화면 확대가 대사 시각을 쓴다.
     if (captions && srt) {
-      editFinal(plain, rendered, { subtitles: join(dir, '자막.srt') });
+      editFinal(plain, rendered, { subtitles: join(dir, '자막.srt'), font: p.설정?.자막글꼴 });
     } else linkSync(plain, rendered);
     name = finalName(dir);
     const final = join(dir, name);
@@ -121,29 +123,31 @@ export function joinProject(dir, { captions = true } = {}) {
     renameSync(rendered, final);
   } finally { rmSync(temp, { recursive: true, force: true }); }
   // 다음 단계(zoom.mjs)에서 화면 확대를 넣는다. 원본 유지 작품은 원본 편집을 지킨다.
-  const p = readJson(join(dir, FILES.진행), {});
   const zoom = p.설정?.확대 !== false && !['원본 유지', '얼굴만'].includes(p.참고?.방식);
   saveJson(join(dir, '확대.json'), { 상태: zoom ? '대기' : '건너뜀' });
   const total = durations.reduce((a, b) => a + b, 0);
   return `${name} 저장(${cuts.length}컷, ${total.toFixed(1)}초${captions && srt ? ', 자막 높이 66%' : ''}). 자막 전 합본: 합본-자막전.mp4`
-    + (captions && srt ? syncNote(cuts, spoken) : '');
+    + (captions && srt ? syncNote(cuts, synced) : '');
 }
 
 // 한 컷의 대사 줄을 클립의 실제 말소리 시각에 맞춘다. 콘티 숏 구간(대사시각)은 줄을 찾을 범위로만 쓴다.
-function speechTimes(cut, clip, duration) {
+// 군말을 잘라 짧아진 클립은 자르기 전 길이로 맞춘 뒤 잘린 만큼 당긴다.
+function speechTimes(dir, cut, clip, duration) {
   const lines = dialogue(cut).map(l => l.대사);
-  if (!lines.length) return null;
-  const k = cut.초 > 0 ? duration / cut.초 : 1;
-  const windows = Array.isArray(cut.대사시각) && cut.대사시각.length === lines.length ? cut.대사시각.map(([s, e]) => [s * k, e * k]) : [];
-  try { return syncClip(clip, lines, duration, windows); } catch { return null; }
+  if (!lines.length) return { 시각: null, 확실: true };
+  const windows = Array.isArray(cut.대사시각) && cut.대사시각.length === lines.length
+    ? cut.대사시각.map(w => w.map(trimmedTime(dir, cut.번호, duration, cut.초))) : [];
+  try { return syncDetail(clip, lines, duration, windows, heardWords(dir, cut.번호)); } catch { return { 시각: null, 확실: false }; }
 }
 
-function syncNote(cuts, spoken) {
+function syncNote(cuts, synced) {
   const talking = cuts.map((c, i) => dialogue(c).length ? i : -1).filter(i => i >= 0);
-  const guessed = talking.filter(i => !spoken[i]).map(i => cuts[i].번호);
-  if (!guessed.length) return ' 자막 싱크: 대사 컷 모두 실제 말소리 기준.';
+  const guessed = talking.filter(i => !synced[i].시각).map(i => cuts[i].번호);
+  const unsure = talking.filter(i => synced[i].시각 && !synced[i].확실).map(i => cuts[i].번호);
+  const check = unsure.length ? ` 컷 ${unsure.join(',')}은 말소리와 대사 짝이 확실하지 않습니다. 이 컷의 자막이 밀리지 않았는지 재생해 확인하세요.` : '';
+  if (!guessed.length) return (unsure.length ? ' 자막 싱크: 실제 말소리 기준.' : ' 자막 싱크: 대사 컷 모두 실제 말소리 기준.') + check;
   return ` 자막 싱크: 대사 컷 ${talking.length}개 중 ${talking.length - guessed.length}개는 실제 말소리 기준, `
-    + `컷 ${guessed.join(',')}은 말소리를 찾지 못해 콘티 기준 추정 시각입니다. 이 컷의 자막 시각을 재생해 확인하세요.`;
+    + `컷 ${guessed.join(',')}은 말소리를 찾지 못해 콘티 기준 추정 시각입니다. 이 컷의 자막 시각을 재생해 확인하세요.` + check;
 }
 
 if (isMain(import.meta.url)) try {

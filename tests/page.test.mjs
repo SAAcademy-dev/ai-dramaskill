@@ -10,6 +10,7 @@ test('검수 화면은 단계에 맞는 내용을 맨 위에 두고 대사를 �
   const dir = sampleWork(t, ['대본.md']);
   let html = readFileSync(writePage(dir).files[0], 'utf8');
   assert.match(html, /<h2>대본<\/h2>/);
+  assert.doesNotMatch(html, /https?:\/\//); // 글꼴까지 포함해 바깥 주소를 부르지 않는다.
   assert.doesNotMatch(html, /<h2>콘티<\/h2>/);
   for (const s of scriptScenes(readFileSync(join(dir, '대본.md'), 'utf8')).장면) for (const l of s.줄) assert.ok(html.includes(l.대사 ?? l.지문));
   const full = sampleWork(t, ['대본.md', '콘티.md', '컷입력.json']);

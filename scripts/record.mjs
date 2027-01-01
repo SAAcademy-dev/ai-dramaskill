@@ -6,7 +6,7 @@ import { fetchTo } from './higgsfield-media.mjs';
 import { clipFile, FILES, fileHash, isMain, pad, readJson, readText, saveJson } from './lib.mjs';
 import { dialogue, parseBoard } from './check.mjs';
 
-export const DEFAULTS = { 화질: '720p', 비율: '9:16', 영상모델: 'seedance_2_6_flash', 자막: true, 확대: true, 화풍: '실사풍', 길이: 90 };
+export const DEFAULTS = { 화질: '720p', 비율: '9:16', 영상모델: 'seedance_2_6_flash', 자막: true, 자막글꼴: '', 확대: true, 화풍: '실사풍', 길이: 90 };
 import { REFERENCE_MODES } from './reference.mjs';
 
 const HELP = `명령: 설정 키=값… | 사진승인 <크레딧> | 영상승인 <크레딧> | 생성한도 <크레딧>(사진+영상 한 번에) |
@@ -256,7 +256,7 @@ export async function run(dir, command, args) {
       for (const pair of args) {
         const [k, v] = pair.split('=');
         if (!(k in DEFAULTS) || v === undefined) throw new Error('설정 키: ' + Object.keys(DEFAULTS).join(', '));
-        p.설정[k] = ['자막', '확대'].includes(k) ? /^(예|켜기|on|true|1)$/i.test(v) : k === '길이' ? Number(v) : v;
+        p.설정[k] = ['자막', '확대'].includes(k) ? /^(예|켜기|on|true|1)$/i.test(v) : k === '길이' ? Number(v) : k === '자막글꼴' ? (/^(기본)?$/.test(v.trim()) ? '' : (await import('./edit-final.mjs')).findFont(v)) : v;
       }
       saveProgress(dir, p);
       return JSON.stringify(p.설정);
